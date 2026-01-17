@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Anime Tracker",
+  "version": "1.0",
+  "description": "Marca episódios vistos e favoritos para animesonlinecc.to",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://animesonlinecc.to/*"],
+      "js": ["content.js"],
+      "css": ["style.css"]
+    }
+  ],
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "Anime Tracker"
+  }
+}

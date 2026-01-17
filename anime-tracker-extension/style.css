@@ -1,0 +1,107 @@
+/* Modern styles for Anime Tracker buttons */
+.anime-tracker-btn {
+  cursor: pointer;
+  margin-left: 12px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border: none;
+  color: white;
+  font-weight: 600;
+  font-size: 14px;
+  box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3);
+  transition: all 0.3s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.anime-tracker-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.5);
+}
+
+.anime-tracker-btn:active {
+  transform: translateY(0);
+}
+
+.anime-tracker-btn#anime-tracker-markall-btn {
+  background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+  box-shadow: 0 2px 8px rgba(245, 87, 108, 0.3);
+}
+
+.anime-tracker-btn#anime-tracker-markall-btn:hover {
+  box-shadow: 0 4px 12px rgba(245, 87, 108, 0.5);
+}
+
+.anime-tracker-ep-btn {
+  cursor: pointer;
+  margin-left: 8px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: #4caf50;
+  color: #fff;
+  border: none;
+}
+
+.anime-tracker-ep-btn[disabled] {
+  opacity: 0.7;
+}
+
+.anime-tracker-ep-wrap {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  float: right;
+}
+
+/* eye button - positioned on the right */
+.anime-tracker-eye-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 2px solid #e0e0e0;
+  background: white;
+  color: #757575;
+  font-weight: 600;
+  font-size: 13px;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+
+.anime-tracker-eye-btn:hover {
+  border-color: #1976d2;
+  background: #f0f7ff;
+  transform: scale(1.05);
+}
+
+.anime-tracker-eye-btn svg {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.anime-tracker-eye-btn.seen {
+  color: white;
+  background: linear-gradient(135deg, #1976d2 0%, #42a5f5 100%);
+  border-color: #1976d2;
+  box-shadow: 0 2px 6px rgba(25, 118, 210, 0.3);
+}
+
+.anime-tracker-eye-btn.seen:hover {
+  background: linear-gradient(135deg, #1565c0 0%, #1976d2 100%);
+  box-shadow: 0 3px 8px rgba(25, 118, 210, 0.4);
+}
+
+.anime-tracker-eye-btn[disabled] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.anime-tracker-eye-label {
+  font-size: 13px;
+  white-space: nowrap;
+}
