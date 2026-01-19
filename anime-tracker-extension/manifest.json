@@ -4,6 +4,9 @@
   "version": "1.0",
   "description": "Marca episódios vistos e favoritos para animesonlinecc.to",
   "permissions": ["storage"],
+  "host_permissions": [
+    "https://api.jikan.moe/*"
+  ],
   "content_scripts": [
     {
       "matches": ["https://animesonlinecc.to/*"],

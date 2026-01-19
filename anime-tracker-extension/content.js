@@ -84,6 +84,121 @@
 
   updateFavState();
 
+  const metaContainer = document.createElement('div');
+  metaContainer.className = 'anime-tracker-meta';
+  metaContainer.style.marginTop = '8px';
+  metaContainer.style.fontSize = '13px';
+  metaContainer.style.display = 'flex';
+  metaContainer.style.alignItems = 'center';
+  metaContainer.style.gap = '10px';
+  titleEl.parentNode.insertBefore(metaContainer, markAllBtn.nextSibling);
+
+  function normalizeTitleForSearch(t) {
+    if (!t) return t;
+    return t.replace(/\bepis[oó]d?ios?\b.*$/i, '').trim();
+  }
+
+  function formatDatePtBr(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      if (isNaN(d)) return '';
+      return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' }).format(d);
+    } catch (e) { return ''; }
+  }
+
+  const dayMap = {
+    Monday: 'segunda-feira',
+    Tuesday: 'terça-feira',
+    Wednesday: 'quarta-feira',
+    Thursday: 'quinta-feira',
+    Friday: 'sexta-feira',
+    Saturday: 'sábado',
+    Sunday: 'domingo'
+  };
+
+  async function fetchFromJikan(title) {
+    try {
+      const q = encodeURIComponent(title);
+      const res = await fetch(`https://api.jikan.moe/v4/anime?q=${q}&limit=5`);
+      if (!res.ok) throw new Error('search failed ' + res.status);
+      const json = await res.json();
+      const results = json.data || [];
+      if (!results || results.length === 0) return null;
+
+      const norm = s => (s || '').toString().toLowerCase().replace(/[^a-z0-9]+/g, '').trim();
+      const targetNorm = norm(title);
+      let match = results.find(x => norm(x.title) === targetNorm || norm(x.title_english || '') === targetNorm);
+      if (!match) match = results[0];
+
+      const detailRes = await fetch(`https://api.jikan.moe/v4/anime/${match.mal_id}`);
+      if (!detailRes.ok) return match;
+      const detailJson = await detailRes.json();
+      return detailJson.data || match;
+    } catch (e) {
+      console.error('AnimeTracker:Jikan fetch error', e);
+      return null;
+    }
+  }
+
+  function renderMeta(meta) {
+    metaContainer.innerHTML = '';
+    if (!meta) {
+      const span = document.createElement('span');
+      span.textContent = 'Informações não encontradas.';
+      span.style.color = '#666';
+      metaContainer.appendChild(span);
+      return;
+    }
+
+    const status = meta.status || meta.broadcast?.status || '';
+    const airedFrom = meta.aired?.from || meta.from || '';
+    const broadcastDay = meta.broadcast?.day || '';
+
+    const parts = [];
+    if (status) parts.push(`Status: ${status === 'Currently Airing' ? 'Em andamento' : status}`);
+    if (airedFrom) parts.push(`Lançamento: ${formatDatePtBr(airedFrom)}`);
+    if (broadcastDay) parts.push(`Dia de exibição: ${dayMap[broadcastDay] || broadcastDay}`);
+
+    const text = parts.join(' • ');
+    const span = document.createElement('span');
+    span.textContent = text;
+    metaContainer.appendChild(span);
+
+    const refreshBtn = document.createElement('button');
+    refreshBtn.textContent = 'Atualizar';
+    refreshBtn.className = 'anime-tracker-btn';
+    refreshBtn.style.fontSize = '12px';
+    refreshBtn.addEventListener('click', () => { getAnimeInfo(true); });
+    metaContainer.appendChild(refreshBtn);
+  }
+
+  async function getAnimeInfo(forceRefresh) {
+    const storageKey = 'animes';
+    chrome.storage.local.get([storageKey], async res => {
+      const animes = res[storageKey] || {};
+      const cached = animes[animeName] && animes[animeName].meta;
+      const now = Date.now();
+      if (!forceRefresh && cached && cached._fetchedAt && (now - cached._fetchedAt) < 24 * 60 * 60 * 1000) {
+        renderMeta(cached);
+        return;
+      }
+
+      const searchTitle = normalizeTitleForSearch(animeName);
+      const meta = await fetchFromJikan(searchTitle || animeName);
+      if (meta) {
+        const toSave = Object.assign({}, meta, { _fetchedAt: Date.now() });
+        if (!animes[animeName]) animes[animeName] = { vistos: [], favorito: false, url: animeUrl, image: posterImg };
+        animes[animeName].meta = toSave;
+        chrome.storage.local.set({ animes }, () => renderMeta(toSave));
+      } else {
+        renderMeta(null);
+      }
+    });
+  }
+
+  getAnimeInfo(false);
+
   const episodeItems = document.querySelectorAll('.episodios li');
   if (!episodeItems || episodeItems.length === 0) return;
 

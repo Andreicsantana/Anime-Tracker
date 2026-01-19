@@ -315,12 +315,14 @@ body.dark-mode .page-info {
   background: #ff6b6b;
   color: #ffffff;
   border: none;
-  padding: 6px 10px;
+  padding: 6px 12px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 11px;
+  font-weight: 600;
   cursor: pointer;
-  margin-left: 8px;
   flex-shrink: 0;
+  transition: all 0.2s ease;
+  white-space: nowrap;
 }
 
 body.dark-mode .remove-btn {
@@ -331,4 +333,102 @@ body.dark-mode .remove-btn {
 .remove-btn:hover {
   transform: translateY(-1px);
   box-shadow: 0 2px 6px rgba(0,0,0,0.12);
+}
+
+.fav-meta {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: rgba(102, 126, 234, 0.08);
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #555;
+  border-left: 3px solid #667eea;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+body.dark-mode .fav-meta {
+  background: rgba(167, 139, 250, 0.12);
+  color: #a0aec0;
+  border-left-color: #a78bfa;
+}
+
+.fav-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fav-meta-icon {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  opacity: 0.7;
+}
+
+.fav-meta-label {
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.fav-meta-value {
+  flex: 1;
+}
+
+.update-meta-btn {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: #ffffff;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 0 2px 4px rgba(102, 126, 234, 0.2);
+  white-space: nowrap;
+}
+
+body.dark-mode .update-meta-btn {
+  background: linear-gradient(135deg, #a78bfa 0%, #8b5cf6 100%);
+  color: #1a1a2e;
+  box-shadow: 0 2px 4px rgba(167, 139, 250, 0.3);
+}
+
+.update-meta-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 8px rgba(102, 126, 234, 0.3);
+}
+
+body.dark-mode .update-meta-btn:hover {
+  box-shadow: 0 4px 8px rgba(167, 139, 250, 0.4);
+}
+
+.update-meta-btn:active {
+  transform: translateY(0);
+}
+
+.update-meta-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.fav-item-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.fav-item-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+  flex-shrink: 0;
+  min-width: 80px;
 }
