@@ -1,4 +1,52 @@
 (() => {
+  const isEpisodePage = /\/episodio\/[^\/]+\/$/.test(location.href);
+  
+  if (isEpisodePage) {
+    const pageTitle = document.title;
+    const animeName = pageTitle
+      .replace(/\s+Episodio\s+\d+.*$/i, '')
+      .replace(/\s+Online.*$/i, '')
+      .replace(/\s+-\s+Animes Online.*$/i, '')
+      .trim();
+    
+    const currentEpUrl = location.href;
+    
+    chrome.storage.local.get(['animes'], res => {
+      const animes = res.animes || {};
+      
+
+      let targetAnimeName = null;
+      for (const name in animes) {
+        const normalizedStored = name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+        const normalizedCurrent = animeName.toLowerCase().replace(/[^a-z0-9]+/g, '');
+        if (normalizedStored === normalizedCurrent || 
+            normalizedStored.includes(normalizedCurrent) || 
+            normalizedCurrent.includes(normalizedStored)) {
+          targetAnimeName = name;
+          break;
+        }
+      }
+      
+      if (!targetAnimeName) targetAnimeName = animeName;
+      
+      if (!animes[targetAnimeName]) {
+        animes[targetAnimeName] = { vistos: [], favorito: false, url: '', image: null };
+      }
+      
+      const vistos = animes[targetAnimeName].vistos || [];
+      if (!vistos.includes(currentEpUrl)) {
+        vistos.push(currentEpUrl);
+        animes[targetAnimeName].vistos = vistos;
+        chrome.storage.local.set({ animes }, () => {
+          console.debug('AnimeTracker: Episódio marcado automaticamente', { anime: targetAnimeName, episodio: currentEpUrl });
+        });
+      }
+    });
+    
+
+    return;
+  }
+
   const titleEl = document.querySelector('.sheader .data h1') || document.querySelector('.data h1');
   if (!titleEl) return;
 
