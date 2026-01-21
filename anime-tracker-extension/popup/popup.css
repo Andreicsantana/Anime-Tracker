@@ -167,12 +167,12 @@ body.dark-mode #fav-list {
 
 .fav-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   padding: 12px 16px;
   border-bottom: 1px solid #e8e8e8;
   transition: all 0.2s ease;
-  cursor: pointer;
+  position: relative;
 }
 
 body.dark-mode .fav-item {
@@ -180,12 +180,11 @@ body.dark-mode .fav-item {
 }
 
 .fav-item:hover {
-  background: linear-gradient(90deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.1) 100%);
-  transform: translateX(4px);
+  background: linear-gradient(90deg, rgba(102, 126, 234, 0.05) 0%, rgba(118, 75, 162, 0.05) 100%);
 }
 
 body.dark-mode .fav-item:hover {
-  background: linear-gradient(90deg, rgba(167, 139, 250, 0.15) 0%, rgba(139, 92, 246, 0.15) 100%);
+  background: linear-gradient(90deg, rgba(167, 139, 250, 0.08) 0%, rgba(139, 92, 246, 0.08) 100%);
 }
 
 .fav-thumb {
@@ -312,27 +311,48 @@ body.dark-mode .page-info {
 }
 
 .remove-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
   background: #ff6b6b;
   color: #ffffff;
   border: none;
-  padding: 6px 12px;
+  padding: 6px;
   border-radius: 6px;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 0;
   cursor: pointer;
   flex-shrink: 0;
   transition: all 0.2s ease;
-  white-space: nowrap;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+}
+
+.fav-item:hover .remove-btn {
+  opacity: 1;
 }
 
 body.dark-mode .remove-btn {
-  background: #ff8787;
-  color: #1a1a2e;
+  background: #e63946;
+  color: #ffffff;
 }
 
 .remove-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 2px 6px rgba(0,0,0,0.12);
+  background: #e74c3c;
+  transform: scale(1.05);
+}
+
+body.dark-mode .remove-btn:hover {
+  background: #c92a2a;
+}
+
+.remove-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
 }
 
 .fav-meta {
@@ -425,10 +445,5 @@ body.dark-mode .update-meta-btn:hover {
 }
 
 .fav-item-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: stretch;
-  flex-shrink: 0;
-  min-width: 80px;
+  display: contents;
 }

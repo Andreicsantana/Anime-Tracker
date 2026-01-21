@@ -143,15 +143,21 @@ document.addEventListener('DOMContentLoaded', () => {
           contentDiv.className = 'fav-item-content';
 
           const a = document.createElement('a');
-          const vistos = (data.vistos || []).length;
-          a.innerHTML = `${name}<span class="ep-count">${vistos} episódio${vistos !== 1 ? 's' : ''} visto${vistos !== 1 ? 's' : ''}</span>`;
+          a.textContent = name;
           a.href = data.url || '#';
           a.target = '_blank';
           contentDiv.appendChild(a);
 
+          const metaDiv = document.createElement('div');
+          metaDiv.className = 'fav-meta';
+          
+          const vistos = (data.vistos || []).length;
+          const vistosLine = document.createElement('div');
+          vistosLine.className = 'fav-meta-line';
+          vistosLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 5c-7 0-11 6.5-11 7s4 7 11 7 11-6.5 11-7-4-7-11-7zm0 12a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/><circle cx="12" cy="12" r="2.5"/></svg><span class="fav-meta-label">Episódios vistos:</span><span class="fav-meta-value">${vistos}</span>`;
+          metaDiv.appendChild(vistosLine);
+
           if (data.meta) {
-            const metaDiv = document.createElement('div');
-            metaDiv.className = 'fav-meta';
             const status = data.meta.status || data.meta.broadcast?.status || '';
             const airedFrom = data.meta.aired?.from || data.meta.from || '';
             const broadcastDay = data.meta.broadcast?.day || '';
@@ -198,39 +204,19 @@ document.addEventListener('DOMContentLoaded', () => {
               dayLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg><span class="fav-meta-label">Dia:</span><span class="fav-meta-value">${dayPt}</span>`;
               metaDiv.appendChild(dayLine);
             }
-
-            contentDiv.appendChild(metaDiv);
           }
+
+          contentDiv.appendChild(metaDiv);
 
           li.appendChild(contentDiv);
 
           const actionsDiv = document.createElement('div');
           actionsDiv.className = 'fav-item-actions';
 
-          if (data.meta) {
-            const updateBtn = document.createElement('button');
-            updateBtn.className = 'update-meta-btn';
-            updateBtn.innerHTML = 'Atualizar';
-            updateBtn.title = 'Atualiza Informações do Anime';
-            updateBtn.addEventListener('click', (ev) => {
-              ev.stopPropagation();
-              updateBtn.innerHTML = '⏳ Atualizando...';
-              updateBtn.disabled = true;
-              fetchAndSaveMetaFor(name).then(() => {
-                chrome.storage.local.get(['animes'], r => {
-                  const newAnimes = r.animes || {};
-                  data.meta = newAnimes[name] && newAnimes[name].meta;
-                  filterFavorites(searchInput.value);
-                });
-              });
-            });
-            actionsDiv.appendChild(updateBtn);
-          }
-
           const removeBtn = document.createElement('button');
           removeBtn.className = 'remove-btn';
           removeBtn.title = 'Remover dos favoritos';
-          removeBtn.textContent = 'Remover';
+          removeBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
           removeBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             chrome.storage.local.get(['animes'], res => {

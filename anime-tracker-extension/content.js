@@ -10,6 +10,8 @@
   favBtn.id = 'anime-tracker-fav-btn';
   favBtn.className = 'anime-tracker-btn';
   favBtn.textContent = '☆ Favoritar';
+  favBtn.style.marginTop = '12px';
+  favBtn.style.marginLeft = '-1px';
   titleEl.parentNode.insertBefore(favBtn, titleEl.nextSibling);
 
   const markAllBtn = document.createElement('button');
@@ -86,11 +88,16 @@
 
   const metaContainer = document.createElement('div');
   metaContainer.className = 'anime-tracker-meta';
-  metaContainer.style.marginTop = '8px';
+  metaContainer.style.marginTop = '12px';
+  metaContainer.style.padding = '12px 14px';
+  metaContainer.style.background = 'rgba(102, 126, 234, 0.1)';
+  metaContainer.style.borderRadius = '8px';
+  metaContainer.style.borderLeft = '3px solid #667eea';
   metaContainer.style.fontSize = '13px';
   metaContainer.style.display = 'flex';
-  metaContainer.style.alignItems = 'center';
-  metaContainer.style.gap = '10px';
+  metaContainer.style.flexDirection = 'column';
+  metaContainer.style.gap = '8px';
+  metaContainer.style.color = '#bbb';
   titleEl.parentNode.insertBefore(metaContainer, markAllBtn.nextSibling);
 
   function normalizeTitleForSearch(t) {
@@ -146,7 +153,8 @@
     if (!meta) {
       const span = document.createElement('span');
       span.textContent = 'Informações não encontradas.';
-      span.style.color = '#666';
+      span.style.color = '#bbb';
+      span.style.fontStyle = 'italic';
       metaContainer.appendChild(span);
       return;
     }
@@ -155,22 +163,33 @@
     const airedFrom = meta.aired?.from || meta.from || '';
     const broadcastDay = meta.broadcast?.day || '';
 
-    const parts = [];
-    if (status) parts.push(`Status: ${status === 'Currently Airing' ? 'Em andamento' : status}`);
-    if (airedFrom) parts.push(`Lançamento: ${formatDatePtBr(airedFrom)}`);
-    if (broadcastDay) parts.push(`Dia de exibição: ${dayMap[broadcastDay] || broadcastDay}`);
-
-    const text = parts.join(' • ');
-    const span = document.createElement('span');
-    span.textContent = text;
-    metaContainer.appendChild(span);
-
-    const refreshBtn = document.createElement('button');
-    refreshBtn.textContent = 'Atualizar';
-    refreshBtn.className = 'anime-tracker-btn';
-    refreshBtn.style.fontSize = '12px';
-    refreshBtn.addEventListener('click', () => { getAnimeInfo(true); });
-    metaContainer.appendChild(refreshBtn);
+    if (status) {
+      const statusLine = document.createElement('div');
+      statusLine.style.display = 'flex';
+      statusLine.style.alignItems = 'center';
+      statusLine.style.gap = '8px';
+      statusLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10" opacity="0.2"/><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 15h-2v-2h2zm0-4h-2V7h2z"/></svg><span style="font-weight: 600; opacity: 0.9;">Status:</span><span style="flex: 1;">${status === 'Currently Airing' ? 'Em andamento' : status}</span>`;
+      metaContainer.appendChild(statusLine);
+    }
+    
+    if (airedFrom) {
+      const dateLine = document.createElement('div');
+      dateLine.style.display = 'flex';
+      dateLine.style.alignItems = 'center';
+      dateLine.style.gap = '8px';
+      dateLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10z"/></svg><span style="font-weight: 600; opacity: 0.9;">Lançamento:</span><span style="flex: 1;">${formatDatePtBr(airedFrom)}</span>`;
+      metaContainer.appendChild(dateLine);
+    }
+    
+    if (broadcastDay) {
+      const dayLine = document.createElement('div');
+      dayLine.style.display = 'flex';
+      dayLine.style.alignItems = 'center';
+      dayLine.style.gap = '8px';
+      const dayPt = dayMap[broadcastDay] || broadcastDay;
+      dayLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg><span style="font-weight: 600; opacity: 0.9;">Dia:</span><span style="flex: 1;">${dayPt}</span>`;
+      metaContainer.appendChild(dayLine);
+    }
   }
 
   async function getAnimeInfo(forceRefresh) {
