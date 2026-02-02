@@ -2,6 +2,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const themeToggle = document.getElementById('theme-toggle');
   const sunIcon = themeToggle.querySelector('.sun-icon');
   const moonIcon = themeToggle.querySelector('.moon-icon');
+  const refreshAllBtn = document.getElementById('refresh-all');
+  const continueList = document.getElementById('continue-list');
+  const continueCount = document.getElementById('continue-count');
+  const continueEmpty = document.getElementById('continue-empty');
 
   function applyTheme(theme) {
     if (theme === 'dark') {
@@ -60,6 +64,54 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  const statusMap = {
+    'Finished Airing': 'Finalizado',
+    'Currently Airing': 'Em andamento',
+    'Not yet aired': 'Ainda não estreou'
+  };
+
+  const mediaTypeMap = {
+    tv: 'TV',
+    movie: 'Filme',
+    ova: 'OVA',
+    special: 'Especial',
+    ona: 'ONA',
+    music: 'Música'
+  };
+
+  const dayMap = {
+    Monday: 'segunda-feira',
+    Tuesday: 'terça-feira',
+    Wednesday: 'quarta-feira',
+    Thursday: 'quinta-feira',
+    Friday: 'sexta-feira',
+    Saturday: 'sábado',
+    Sunday: 'domingo',
+    monday: 'segunda-feira',
+    tuesday: 'terça-feira',
+    wednesday: 'quarta-feira',
+    thursday: 'quinta-feira',
+    friday: 'sexta-feira',
+    saturday: 'sábado',
+    sunday: 'domingo'
+  };
+
+  function formatDate(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      if (isNaN(d)) return '';
+      return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }).format(d);
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function formatDuration(seconds) {
+    if (!seconds || Number.isNaN(Number(seconds))) return '';
+    return `${Math.round(seconds / 60)} min`;
+  }
+
   async function fetchAndSaveMetaFor(name) {
     const storageKey = 'animes';
     return new Promise(resolve => {
@@ -79,8 +131,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  chrome.storage.local.get(['animes'], res => {
+  chrome.storage.local.get(['animes', 'progress'], res => {
     const animes = res.animes || {};
+    const progress = res.progress || {};
     let favorites = Object.entries(animes).filter(([_, data]) => data.favorito);
 
     (async () => {
@@ -110,6 +163,53 @@ document.addEventListener('DOMContentLoaded', () => {
     const prevBtn = document.getElementById('prev-page');
     const nextBtn = document.getElementById('next-page');
     const pageInfo = document.getElementById('page-info');
+
+    function renderContinue() {
+      const entries = Object.values(progress)
+        .filter(item => item && item.time)
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+        .slice(0, 5);
+      continueList.innerHTML = '';
+      if (entries.length === 0) {
+        continueCount.textContent = '';
+        continueEmpty.style.display = 'block';
+        return;
+      }
+      continueEmpty.style.display = 'none';
+      continueCount.textContent = `${entries.length} recente${entries.length > 1 ? 's' : ''}`;
+      entries.forEach(item => {
+        const li = document.createElement('li');
+        li.className = 'continue-item';
+
+        const info = document.createElement('div');
+        info.className = 'continue-info';
+
+        const title = document.createElement('div');
+        title.className = 'continue-title';
+        title.textContent = item.anime || 'Episódio';
+        info.appendChild(title);
+
+        const meta = document.createElement('div');
+        meta.className = 'continue-meta';
+        const mins = Math.floor(item.time / 60);
+        const secs = Math.floor(item.time % 60).toString().padStart(2, '0');
+        meta.textContent = `Parou em ${mins}:${secs}`;
+        info.appendChild(meta);
+
+        const button = document.createElement('button');
+        button.className = 'continue-btn';
+        button.textContent = 'Continuar';
+        button.addEventListener('click', () => {
+          if (item.episodeUrl) {
+            chrome.tabs.create({ url: item.episodeUrl });
+          }
+        });
+
+        li.appendChild(info);
+        li.appendChild(button);
+        continueList.appendChild(li);
+      });
+    }
 
     function renderFavorites() {
       list.innerHTML = '';
@@ -158,51 +258,97 @@ document.addEventListener('DOMContentLoaded', () => {
           metaDiv.appendChild(vistosLine);
 
           if (data.meta) {
-            const status = data.meta.status || data.meta.broadcast?.status || '';
-            const airedFrom = data.meta.aired?.from || data.meta.from || '';
-            const broadcastDay = data.meta.broadcast?.day || '';
-            const fmtDate = (iso) => {
-              try {
-                const d = new Date(iso);
-                if (isNaN(d)) return '';
-                return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' }).format(d);
-              } catch (e) { return ''; }
-            };
-            const dayMap = { 
-              'monday': 'segunda-feira', 
-              'tuesday': 'terça-feira', 
-              'wednesday': 'quarta-feira', 
-              'thursday': 'quinta-feira', 
-              'friday': 'sexta-feira', 
-              'saturday': 'sábado', 
-              'sunday': 'domingo',
-              'mondays': 'segunda-feira', 
-              'tuesdays': 'terça-feira', 
-              'wednesdays': 'quarta-feira', 
-              'thursdays': 'quinta-feira', 
-              'fridays': 'sexta-feira', 
-              'saturdays': 'sábado', 
-              'sundays': 'domingo'
-            };
-            
+            const meta = data.meta;
+            const status = meta?.status;
+            const airedFrom = meta?.aired?.from;
+            const airedTo = meta?.aired?.to;
+            const broadcastDay = meta?.broadcast?.day || '';
+            const broadcastTime = meta?.broadcast?.time || '';
+            const totalEpisodes = meta?.episodes;
+            const score = meta?.score;
+            const mediaType = meta?.type;
+            const season = meta?.season ? { season: meta.season, year: meta.year } : null;
+            const duration = meta?.duration;
+
             if (status) {
               const statusLine = document.createElement('div');
               statusLine.className = 'fav-meta-line';
-              statusLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10" opacity="0.2"/><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 15h-2v-2h2zm0-4h-2V7h2z"/></svg><span class="fav-meta-label">Status:</span><span class="fav-meta-value">${status === 'Currently Airing' ? 'Em andamento' : status}</span>`;
+              const statusLabel = statusMap[status] || status;
+              statusLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10" opacity="0.2"/><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 15h-2v-2h2zm0-4h-2V7h2z"/></svg><span class="fav-meta-label">Status:</span><span class="fav-meta-value">${statusLabel}</span>`;
               metaDiv.appendChild(statusLine);
             }
             if (airedFrom) {
               const dateLine = document.createElement('div');
               dateLine.className = 'fav-meta-line';
-              dateLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10z"/></svg><span class="fav-meta-label">Lançamento:</span><span class="fav-meta-value">${fmtDate(airedFrom)}</span>`;
+              const endLabel = airedTo ? ` → ${formatDate(airedTo)}` : '';
+              dateLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10z"/></svg><span class="fav-meta-label">Lançamento:</span><span class="fav-meta-value">${formatDate(airedFrom)}${endLabel}</span>`;
               metaDiv.appendChild(dateLine);
             }
             if (broadcastDay) {
               const dayLine = document.createElement('div');
               dayLine.className = 'fav-meta-line';
-              const dayPt = dayMap[broadcastDay.toLowerCase()] || broadcastDay;
-              dayLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg><span class="fav-meta-label">Dia:</span><span class="fav-meta-value">${dayPt}</span>`;
+              const dayPt = dayMap[broadcastDay] || broadcastDay;
+              const timeInfo = broadcastTime ? ` às ${broadcastTime}` : '';
+              dayLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg><span class="fav-meta-label">Dia:</span><span class="fav-meta-value">${dayPt}${timeInfo}</span>`;
               metaDiv.appendChild(dayLine);
+            }
+            if (score) {
+              const scoreLine = document.createElement('div');
+              scoreLine.className = 'fav-meta-line';
+              scoreLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg><span class="fav-meta-label">Nota:</span><span class="fav-meta-value">${score}</span>`;
+              metaDiv.appendChild(scoreLine);
+            }
+            if (mediaType || duration) {
+              const typeLine = document.createElement('div');
+              typeLine.className = 'fav-meta-line';
+              const typeLabel = mediaTypeMap[mediaType?.toLowerCase?.() || mediaType] || mediaType || '';
+              const durationLabel = typeof duration === 'number' ? formatDuration(duration) : duration || '';
+              const parts = [typeLabel, durationLabel].filter(Boolean).join(' • ');
+              typeLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M3 4h18v12H3z"/><path d="M8 20h8v-2H8z"/></svg><span class="fav-meta-label">Formato:</span><span class="fav-meta-value">${parts}</span>`;
+              metaDiv.appendChild(typeLine);
+            }
+            if (season && (season.season || season.year)) {
+              const seasonLine = document.createElement('div');
+              seasonLine.className = 'fav-meta-line';
+              const seasonLabel = [season.season, season.year].filter(Boolean).join(' ');
+              seasonLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l4 4h-3v6h-2V6H8z"/><path d="M6 14h12v8H6z"/></svg><span class="fav-meta-label">Temporada:</span><span class="fav-meta-value">${seasonLabel}</span>`;
+              metaDiv.appendChild(seasonLine);
+            }
+
+            const progress = document.createElement('div');
+            progress.className = 'fav-progress';
+            const progressLabel = document.createElement('span');
+            progressLabel.className = 'fav-meta-label';
+            const totalLabel = totalEpisodes ? `${vistos}/${totalEpisodes}` : `${vistos}`;
+            progressLabel.textContent = `Progresso: ${totalLabel}`;
+            progress.appendChild(progressLabel);
+            if (totalEpisodes) {
+              const bar = document.createElement('div');
+              bar.className = 'progress-bar';
+              const fill = document.createElement('span');
+              const percent = totalEpisodes ? Math.min(100, Math.round((vistos / totalEpisodes) * 100)) : 0;
+              fill.style.width = `${percent}%`;
+              bar.appendChild(fill);
+              progress.appendChild(bar);
+            }
+            metaDiv.appendChild(progress);
+
+            if (meta?.url) {
+              const actionRow = document.createElement('div');
+              actionRow.className = 'fav-actions-inline';
+              const malLink = document.createElement('a');
+              malLink.className = 'fav-action-link';
+              malLink.href = meta.url;
+              malLink.target = '_blank';
+              malLink.rel = 'noreferrer';
+              malLink.textContent = 'Abrir MyAnimeList';
+              actionRow.appendChild(malLink);
+
+              const source = document.createElement('span');
+              source.className = 'fav-meta-value';
+              source.textContent = 'Fonte: Jikan';
+              actionRow.appendChild(source);
+              metaDiv.appendChild(actionRow);
             }
           }
 
@@ -272,6 +418,29 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
 
+    refreshAllBtn.addEventListener('click', () => {
+      refreshAllBtn.disabled = true;
+      refreshAllBtn.textContent = 'Atualizando...';
+      chrome.storage.local.get(['animes'], async res => {
+        const animes = res.animes || {};
+        const favorites = Object.entries(animes).filter(([_, data]) => data.favorito);
+        for (const [name] of favorites) {
+          try {
+            await fetchAndSaveMetaFor(name);
+          } catch (e) {}
+        }
+        chrome.storage.local.get(['animes'], r => {
+          const updated = r.animes || {};
+          favorites = Object.entries(updated).filter(([_, d]) => d.favorito);
+          filteredFavs = favorites;
+          renderFavorites();
+          refreshAllBtn.disabled = false;
+          refreshAllBtn.textContent = 'Atualizar infos';
+        });
+      });
+    });
+
+    renderContinue();
     renderFavorites();
   });
 });
