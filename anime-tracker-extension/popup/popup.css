@@ -85,6 +85,7 @@ body.dark-mode .theme-toggle:hover {
   width: 100%;
 }
 
+#mal-client-id,
 #search-input {
   width: 100%;
   padding: 10px 14px;
@@ -97,6 +98,7 @@ body.dark-mode .theme-toggle:hover {
   color: #333;
 }
 
+body.dark-mode #mal-client-id,
 body.dark-mode #search-input {
   background: #2d3748;
   border-color: #4a5568;
@@ -113,12 +115,130 @@ body.dark-mode #search-input:focus {
   box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.1);
 }
 
+body.dark-mode #mal-client-id:focus {
+  border-color: #a78bfa;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.1);
+}
+
 #search-input::placeholder {
   color: #999;
 }
 
+body.dark-mode #mal-client-id::placeholder {
+  color: #718096;
+}
+
 body.dark-mode #search-input::placeholder {
   color: #718096;
+}
+
+.actions-bar {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.refresh-btn,
+.settings-toggle,
+.save-settings-btn {
+  flex: 1;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: none;
+  background: #667eea;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.settings-toggle {
+  background: #f093fb;
+}
+
+.refresh-btn:hover,
+.settings-toggle:hover,
+.save-settings-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 8px rgba(102, 126, 234, 0.3);
+}
+
+body.dark-mode .refresh-btn,
+body.dark-mode .save-settings-btn {
+  background: #a78bfa;
+  color: #1a1a2e;
+}
+
+body.dark-mode .settings-toggle {
+  background: #f472b6;
+  color: #1a1a2e;
+}
+
+.settings-panel {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(102, 126, 234, 0.08);
+  border: 1px solid rgba(102, 126, 234, 0.2);
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-panel.is-open {
+  display: flex;
+}
+
+body.dark-mode .settings-panel {
+  background: rgba(167, 139, 250, 0.12);
+  border-color: rgba(167, 139, 250, 0.4);
+}
+
+.settings-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #5a5a5a;
+}
+
+body.dark-mode .settings-label {
+  color: #cbd5f5;
+}
+
+.settings-input-row {
+  display: flex;
+  gap: 8px;
+}
+
+.settings-input-row input {
+  flex: 2;
+}
+
+.settings-input-row .save-settings-btn {
+  flex: 1;
+}
+
+.settings-help {
+  font-size: 11px;
+  color: #666;
+}
+
+.settings-help a {
+  color: inherit;
+  font-weight: 600;
+}
+
+body.dark-mode .settings-help {
+  color: #a0aec0;
+}
+
+.settings-status {
+  font-size: 11px;
+  color: #4a5568;
+}
+
+body.dark-mode .settings-status {
+  color: #cbd5f5;
 }
 
 .fav-count {
@@ -368,6 +488,53 @@ body.dark-mode .remove-btn:hover {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.fav-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.progress-bar {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(102, 126, 234, 0.2);
+  overflow: hidden;
+}
+
+.progress-bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(135deg, #667eea, #764ba2);
+}
+
+body.dark-mode .progress-bar {
+  background: rgba(167, 139, 250, 0.2);
+}
+
+body.dark-mode .progress-bar span {
+  background: linear-gradient(135deg, #a78bfa, #8b5cf6);
+}
+
+.fav-actions-inline {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.fav-action-link {
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+  color: #667eea;
+}
+
+body.dark-mode .fav-action-link {
+  color: #a78bfa;
 }
 
 body.dark-mode .fav-meta {

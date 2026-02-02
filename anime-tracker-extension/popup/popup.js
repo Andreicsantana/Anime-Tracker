@@ -2,6 +2,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const themeToggle = document.getElementById('theme-toggle');
   const sunIcon = themeToggle.querySelector('.sun-icon');
   const moonIcon = themeToggle.querySelector('.moon-icon');
+  const settingsToggle = document.getElementById('settings-toggle');
+  const settingsPanel = document.getElementById('settings-panel');
+  const malClientInput = document.getElementById('mal-client-id');
+  const saveSettingsBtn = document.getElementById('save-settings');
+  const settingsStatus = document.getElementById('settings-status');
+  const refreshAllBtn = document.getElementById('refresh-all');
 
   function applyTheme(theme) {
     if (theme === 'dark') {
@@ -31,9 +37,99 @@ document.addEventListener('DOMContentLoaded', () => {
     chrome.storage.local.set({ theme: newTheme });
   });
 
+  function setSettingsStatus(message, isError) {
+    settingsStatus.textContent = message;
+    settingsStatus.style.color = isError ? '#ef4444' : '';
+  }
+
+  settingsToggle.addEventListener('click', () => {
+    settingsPanel.classList.toggle('is-open');
+    settingsPanel.setAttribute('aria-hidden', settingsPanel.classList.contains('is-open') ? 'false' : 'true');
+  });
+
+  chrome.storage.local.get(['malClientId'], res => {
+    if (res.malClientId) {
+      malClientInput.value = res.malClientId;
+      setSettingsStatus('Client ID carregado.', false);
+    } else {
+      setSettingsStatus('Adicione um Client ID para usar a API oficial.', true);
+    }
+  });
+
+  saveSettingsBtn.addEventListener('click', () => {
+    const value = malClientInput.value.trim();
+    chrome.storage.local.set({ malClientId: value }, () => {
+      if (value) {
+        setSettingsStatus('Client ID salvo. A atualização usará a API oficial.', false);
+      } else {
+        setSettingsStatus('Client ID removido. Usando fallback Jikan.', true);
+      }
+    });
+  });
+
   function normalizeTitleForSearch(t) {
     if (!t) return t;
     return t.replace(/\bepis[oó]d?ios?\b.*$/i, '').trim();
+  }
+
+  function normalizeKey(t) {
+    return (t || '')
+      .toString()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '')
+      .trim();
+  }
+
+  function buildMalHeaders(clientId) {
+    return clientId ? { 'X-MAL-CLIENT-ID': clientId } : {};
+  }
+
+  async function fetchFromMyAnimeList(title, clientId) {
+    if (!clientId) return null;
+    try {
+      const q = encodeURIComponent(title);
+      const fields = [
+        'alternative_titles',
+        'mean',
+        'rank',
+        'popularity',
+        'num_episodes',
+        'average_episode_duration',
+        'start_date',
+        'end_date',
+        'season',
+        'broadcast',
+        'media_type',
+        'status',
+        'genres',
+        'studios',
+        'synopsis'
+      ].join(',');
+      const res = await fetch(`https://api.myanimelist.net/v2/anime?q=${q}&limit=5&fields=${fields}`, {
+        headers: buildMalHeaders(clientId)
+      });
+      if (!res.ok) throw new Error('search failed ' + res.status);
+      const json = await res.json();
+      const results = json.data || [];
+      if (!results.length) return null;
+
+      const targetNorm = normalizeKey(title);
+      const match = results.find(({ node }) => {
+        const alt = node.alternative_titles || {};
+        const variants = [node.title, alt.en, alt.ja, ...(alt.synonyms || [])].filter(Boolean);
+        return variants.some(v => normalizeKey(v) === targetNorm);
+      }) || results[0];
+
+      const detailRes = await fetch(`https://api.myanimelist.net/v2/anime/${match.node.id}?fields=${fields}`, {
+        headers: buildMalHeaders(clientId)
+      });
+      if (!detailRes.ok) return match.node;
+      const detailJson = await detailRes.json();
+      return detailJson;
+    } catch (e) {
+      console.error('Popup:MAL fetch error', e);
+      return null;
+    }
   }
 
   async function fetchFromJikan(title) {
@@ -60,15 +156,107 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function normalizeMeta(meta) {
+    if (!meta) return null;
+    if (meta._source === 'mal' || (meta.id && meta.media_type)) {
+      return {
+        _source: 'mal',
+        id: meta.id,
+        title: meta.title,
+        url: meta.url || (meta.id ? `https://myanimelist.net/anime/${meta.id}` : ''),
+        mean: meta.mean,
+        rank: meta.rank,
+        popularity: meta.popularity,
+        num_episodes: meta.num_episodes,
+        average_episode_duration: meta.average_episode_duration,
+        media_type: meta.media_type,
+        status: meta.status,
+        start_date: meta.start_date,
+        end_date: meta.end_date,
+        season: meta.season,
+        broadcast: meta.broadcast,
+        genres: meta.genres,
+        studios: meta.studios,
+        synopsis: meta.synopsis
+      };
+    }
+
+    return {
+      _source: meta._source || 'jikan',
+      id: meta.mal_id || meta.id,
+      title: meta.title,
+      url: meta.url || (meta.mal_id ? `https://myanimelist.net/anime/${meta.mal_id}` : ''),
+      mean: meta.score || meta.mean,
+      rank: meta.rank,
+      popularity: meta.popularity,
+      num_episodes: meta.episodes || meta.num_episodes,
+      average_episode_duration: meta.duration,
+      media_type: meta.type,
+      status: meta.status || meta.broadcast?.status,
+      start_date: meta.aired?.from || meta.start_date,
+      end_date: meta.aired?.to || meta.end_date,
+      season: meta.season ? { season: meta.season, year: meta.year } : meta.season,
+      broadcast: meta.broadcast,
+      genres: meta.genres,
+      studios: meta.studios,
+      synopsis: meta.synopsis
+    };
+  }
+
+  const statusMap = {
+    finished_airing: 'Finalizado',
+    currently_airing: 'Em andamento',
+    not_yet_aired: 'Ainda não estreou'
+  };
+
+  const mediaTypeMap = {
+    tv: 'TV',
+    movie: 'Filme',
+    ova: 'OVA',
+    special: 'Especial',
+    ona: 'ONA',
+    music: 'Música'
+  };
+
+  const dayMap = {
+    monday: 'segunda-feira',
+    tuesday: 'terça-feira',
+    wednesday: 'quarta-feira',
+    thursday: 'quinta-feira',
+    friday: 'sexta-feira',
+    saturday: 'sábado',
+    sunday: 'domingo'
+  };
+
+  function formatDate(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      if (isNaN(d)) return '';
+      return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }).format(d);
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function formatDuration(seconds) {
+    if (!seconds || Number.isNaN(Number(seconds))) return '';
+    return `${Math.round(seconds / 60)} min`;
+  }
+
   async function fetchAndSaveMetaFor(name) {
     const storageKey = 'animes';
     return new Promise(resolve => {
-      chrome.storage.local.get([storageKey], async res => {
+      chrome.storage.local.get([storageKey, 'malClientId'], async res => {
         const animes = res[storageKey] || {};
+        const clientId = (res.malClientId || '').trim();
         const searchTitle = normalizeTitleForSearch(name);
-        const meta = await fetchFromJikan(searchTitle || name);
+        let meta = await fetchFromMyAnimeList(searchTitle || name, clientId);
+        if (!meta) {
+          meta = await fetchFromJikan(searchTitle || name);
+        }
         if (meta) {
-          const toSave = Object.assign({}, meta, { _fetchedAt: Date.now() });
+          const toSave = Object.assign({}, meta, { _fetchedAt: Date.now(), _source: meta._source || (clientId ? 'mal' : 'jikan') });
           if (!animes[name]) animes[name] = { vistos: [], favorito: false, url: '', image: null };
           animes[name].meta = toSave;
           chrome.storage.local.set({ animes }, () => resolve(toSave));
@@ -79,15 +267,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  chrome.storage.local.get(['animes'], res => {
+  chrome.storage.local.get(['animes', 'malClientId'], res => {
     const animes = res.animes || {};
+    const clientId = (res.malClientId || '').trim();
     let favorites = Object.entries(animes).filter(([_, data]) => data.favorito);
 
     (async () => {
       for (const [name, data] of favorites) {
         const cached = data.meta;
         const now = Date.now();
-        if (!cached || !cached._fetchedAt || (now - cached._fetchedAt) > 24 * 60 * 60 * 1000) {
+        const cachedIsMal = cached && (cached._source === 'mal' || cached.media_type);
+        if (!cached || !cached._fetchedAt || (now - cached._fetchedAt) > 24 * 60 * 60 * 1000 || (clientId && !cachedIsMal)) {
           try { await fetchAndSaveMetaFor(name); } catch (e) {}
         }
       }
@@ -158,51 +348,97 @@ document.addEventListener('DOMContentLoaded', () => {
           metaDiv.appendChild(vistosLine);
 
           if (data.meta) {
-            const status = data.meta.status || data.meta.broadcast?.status || '';
-            const airedFrom = data.meta.aired?.from || data.meta.from || '';
-            const broadcastDay = data.meta.broadcast?.day || '';
-            const fmtDate = (iso) => {
-              try {
-                const d = new Date(iso);
-                if (isNaN(d)) return '';
-                return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' }).format(d);
-              } catch (e) { return ''; }
-            };
-            const dayMap = { 
-              'monday': 'segunda-feira', 
-              'tuesday': 'terça-feira', 
-              'wednesday': 'quarta-feira', 
-              'thursday': 'quinta-feira', 
-              'friday': 'sexta-feira', 
-              'saturday': 'sábado', 
-              'sunday': 'domingo',
-              'mondays': 'segunda-feira', 
-              'tuesdays': 'terça-feira', 
-              'wednesdays': 'quarta-feira', 
-              'thursdays': 'quinta-feira', 
-              'fridays': 'sexta-feira', 
-              'saturdays': 'sábado', 
-              'sundays': 'domingo'
-            };
-            
+            const meta = normalizeMeta(data.meta);
+            const status = meta?.status;
+            const airedFrom = meta?.start_date;
+            const airedTo = meta?.end_date;
+            const broadcastDay = meta?.broadcast?.day || meta?.broadcast?.day_of_the_week || '';
+            const broadcastTime = meta?.broadcast?.time || meta?.broadcast?.start_time || '';
+            const totalEpisodes = meta?.num_episodes;
+            const score = meta?.mean;
+            const mediaType = meta?.media_type;
+            const season = meta?.season;
+            const duration = meta?.average_episode_duration;
+
             if (status) {
               const statusLine = document.createElement('div');
               statusLine.className = 'fav-meta-line';
-              statusLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10" opacity="0.2"/><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 15h-2v-2h2zm0-4h-2V7h2z"/></svg><span class="fav-meta-label">Status:</span><span class="fav-meta-value">${status === 'Currently Airing' ? 'Em andamento' : status}</span>`;
+              const statusLabel = statusMap[status] || (status === 'Currently Airing' ? 'Em andamento' : status);
+              statusLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10" opacity="0.2"/><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 15h-2v-2h2zm0-4h-2V7h2z"/></svg><span class="fav-meta-label">Status:</span><span class="fav-meta-value">${statusLabel}</span>`;
               metaDiv.appendChild(statusLine);
             }
             if (airedFrom) {
               const dateLine = document.createElement('div');
               dateLine.className = 'fav-meta-line';
-              dateLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10z"/></svg><span class="fav-meta-label">Lançamento:</span><span class="fav-meta-value">${fmtDate(airedFrom)}</span>`;
+              const endLabel = airedTo ? ` → ${formatDate(airedTo)}` : '';
+              dateLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10z"/></svg><span class="fav-meta-label">Lançamento:</span><span class="fav-meta-value">${formatDate(airedFrom)}${endLabel}</span>`;
               metaDiv.appendChild(dateLine);
             }
             if (broadcastDay) {
               const dayLine = document.createElement('div');
               dayLine.className = 'fav-meta-line';
               const dayPt = dayMap[broadcastDay.toLowerCase()] || broadcastDay;
-              dayLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg><span class="fav-meta-label">Dia:</span><span class="fav-meta-value">${dayPt}</span>`;
+              const timeInfo = broadcastTime ? ` às ${broadcastTime}` : '';
+              dayLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg><span class="fav-meta-label">Dia:</span><span class="fav-meta-value">${dayPt}${timeInfo}</span>`;
               metaDiv.appendChild(dayLine);
+            }
+            if (score) {
+              const scoreLine = document.createElement('div');
+              scoreLine.className = 'fav-meta-line';
+              scoreLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg><span class="fav-meta-label">Nota MAL:</span><span class="fav-meta-value">${score}</span>`;
+              metaDiv.appendChild(scoreLine);
+            }
+            if (mediaType || duration) {
+              const typeLine = document.createElement('div');
+              typeLine.className = 'fav-meta-line';
+              const typeLabel = mediaTypeMap[mediaType] || mediaType || '';
+              const durationLabel = duration ? formatDuration(duration) : '';
+              const parts = [typeLabel, durationLabel].filter(Boolean).join(' • ');
+              typeLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M3 4h18v12H3z"/><path d="M8 20h8v-2H8z"/></svg><span class="fav-meta-label">Formato:</span><span class="fav-meta-value">${parts}</span>`;
+              metaDiv.appendChild(typeLine);
+            }
+            if (season && (season.season || season.year)) {
+              const seasonLine = document.createElement('div');
+              seasonLine.className = 'fav-meta-line';
+              const seasonLabel = [season.season, season.year].filter(Boolean).join(' ');
+              seasonLine.innerHTML = `<svg class="fav-meta-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l4 4h-3v6h-2V6H8z"/><path d="M6 14h12v8H6z"/></svg><span class="fav-meta-label">Temporada:</span><span class="fav-meta-value">${seasonLabel}</span>`;
+              metaDiv.appendChild(seasonLine);
+            }
+
+            const progress = document.createElement('div');
+            progress.className = 'fav-progress';
+            const progressLabel = document.createElement('span');
+            progressLabel.className = 'fav-meta-label';
+            const totalLabel = totalEpisodes ? `${vistos}/${totalEpisodes}` : `${vistos}`;
+            progressLabel.textContent = `Progresso: ${totalLabel}`;
+            progress.appendChild(progressLabel);
+            if (totalEpisodes) {
+              const bar = document.createElement('div');
+              bar.className = 'progress-bar';
+              const fill = document.createElement('span');
+              const percent = totalEpisodes ? Math.min(100, Math.round((vistos / totalEpisodes) * 100)) : 0;
+              fill.style.width = `${percent}%`;
+              bar.appendChild(fill);
+              progress.appendChild(bar);
+            }
+            metaDiv.appendChild(progress);
+
+            if (meta?.url) {
+              const actionRow = document.createElement('div');
+              actionRow.className = 'fav-actions-inline';
+              const malLink = document.createElement('a');
+              malLink.className = 'fav-action-link';
+              malLink.href = meta.url;
+              malLink.target = '_blank';
+              malLink.rel = 'noreferrer';
+              malLink.textContent = 'Abrir MAL';
+              actionRow.appendChild(malLink);
+
+              const source = document.createElement('span');
+              source.className = 'fav-meta-value';
+              source.textContent = meta._source === 'mal' ? 'Fonte: MAL' : 'Fonte: Jikan';
+              actionRow.appendChild(source);
+              metaDiv.appendChild(actionRow);
             }
           }
 
@@ -270,6 +506,28 @@ document.addEventListener('DOMContentLoaded', () => {
         currentPage++;
         renderFavorites();
       }
+    });
+
+    refreshAllBtn.addEventListener('click', () => {
+      refreshAllBtn.disabled = true;
+      refreshAllBtn.textContent = 'Atualizando...';
+      chrome.storage.local.get(['animes'], async res => {
+        const animes = res.animes || {};
+        const favorites = Object.entries(animes).filter(([_, data]) => data.favorito);
+        for (const [name] of favorites) {
+          try {
+            await fetchAndSaveMetaFor(name);
+          } catch (e) {}
+        }
+        chrome.storage.local.get(['animes'], r => {
+          const updated = r.animes || {};
+          favorites = Object.entries(updated).filter(([_, d]) => d.favorito);
+          filteredFavs = favorites;
+          renderFavorites();
+          refreshAllBtn.disabled = false;
+          refreshAllBtn.textContent = 'Atualizar infos';
+        });
+      });
     });
 
     renderFavorites();

@@ -30,6 +30,22 @@
     <div class="search-box">
       <input type="text" id="search-input" placeholder="Buscar anime..." />
     </div>
+    <div class="actions-bar">
+      <button id="refresh-all" class="refresh-btn">Atualizar infos</button>
+      <button id="settings-toggle" class="settings-toggle">Configurações</button>
+    </div>
+    <div id="settings-panel" class="settings-panel" aria-hidden="true">
+      <label class="settings-label" for="mal-client-id">Client ID do MyAnimeList</label>
+      <div class="settings-input-row">
+        <input type="text" id="mal-client-id" placeholder="Cole seu Client ID aqui" />
+        <button id="save-settings" class="save-settings-btn">Salvar</button>
+      </div>
+      <p class="settings-help">
+        Use a API oficial do MyAnimeList para dados atualizados. 
+        <a href="https://myanimelist.net/apiconfig" target="_blank" rel="noreferrer">Gerar Client ID</a>
+      </p>
+      <div id="settings-status" class="settings-status"></div>
+    </div>
   </div>
   <div id="fav-count" class="fav-count"></div>
   <ul id="fav-list"></ul>
