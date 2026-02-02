@@ -147,10 +147,19 @@
   metaContainer.style.gap = '8px';
   metaContainer.style.color = '#bbb';
   titleEl.parentNode.insertBefore(metaContainer, markAllBtn.nextSibling);
+  let malClientId = '';
 
   function normalizeTitleForSearch(t) {
     if (!t) return t;
     return t.replace(/\bepis[oó]d?ios?\b.*$/i, '').trim();
+  }
+
+  function normalizeKey(t) {
+    return (t || '')
+      .toString()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '')
+      .trim();
   }
 
   function formatDatePtBr(iso) {
@@ -171,6 +180,89 @@
     Saturday: 'sábado',
     Sunday: 'domingo'
   };
+
+  const malDayMap = {
+    monday: 'segunda-feira',
+    tuesday: 'terça-feira',
+    wednesday: 'quarta-feira',
+    thursday: 'quinta-feira',
+    friday: 'sexta-feira',
+    saturday: 'sábado',
+    sunday: 'domingo'
+  };
+
+  const statusMap = {
+    finished_airing: 'Finalizado',
+    currently_airing: 'Em andamento',
+    not_yet_aired: 'Ainda não estreou'
+  };
+
+  const mediaTypeMap = {
+    tv: 'TV',
+    movie: 'Filme',
+    ova: 'OVA',
+    special: 'Especial',
+    ona: 'ONA',
+    music: 'Música'
+  };
+
+  function formatDuration(seconds) {
+    if (!seconds || Number.isNaN(Number(seconds))) return '';
+    const mins = Math.round(seconds / 60);
+    return `${mins} min`;
+  }
+
+  function buildMalHeaders(clientId) {
+    return clientId ? { 'X-MAL-CLIENT-ID': clientId } : {};
+  }
+
+  async function fetchFromMyAnimeList(title, clientId) {
+    if (!clientId) return null;
+    try {
+      const q = encodeURIComponent(title);
+      const fields = [
+        'alternative_titles',
+        'mean',
+        'rank',
+        'popularity',
+        'num_episodes',
+        'average_episode_duration',
+        'start_date',
+        'end_date',
+        'season',
+        'broadcast',
+        'media_type',
+        'status',
+        'genres',
+        'studios',
+        'synopsis'
+      ].join(',');
+      const res = await fetch(`https://api.myanimelist.net/v2/anime?q=${q}&limit=5&fields=${fields}`, {
+        headers: buildMalHeaders(clientId)
+      });
+      if (!res.ok) throw new Error(`search failed ${res.status}`);
+      const json = await res.json();
+      const results = json.data || [];
+      if (!results.length) return null;
+
+      const targetNorm = normalizeKey(title);
+      const match = results.find(({ node }) => {
+        const alt = node.alternative_titles || {};
+        const variants = [node.title, alt.en, alt.ja, ...(alt.synonyms || [])].filter(Boolean);
+        return variants.some(v => normalizeKey(v) === targetNorm);
+      }) || results[0];
+
+      const detailRes = await fetch(`https://api.myanimelist.net/v2/anime/${match.node.id}?fields=${fields}`, {
+        headers: buildMalHeaders(clientId)
+      });
+      if (!detailRes.ok) return match.node;
+      const detailJson = await detailRes.json();
+      return detailJson;
+    } catch (e) {
+      console.error('AnimeTracker:MAL fetch error', e);
+      return null;
+    }
+  }
 
   async function fetchFromJikan(title) {
     try {
@@ -196,6 +288,53 @@
     }
   }
 
+  function normalizeMeta(meta) {
+    if (!meta) return null;
+    if (meta._source === 'mal' || meta.id && meta.media_type) {
+      return {
+        _source: 'mal',
+        id: meta.id,
+        title: meta.title,
+        url: meta.url || (meta.id ? `https://myanimelist.net/anime/${meta.id}` : ''),
+        mean: meta.mean,
+        rank: meta.rank,
+        popularity: meta.popularity,
+        num_episodes: meta.num_episodes,
+        average_episode_duration: meta.average_episode_duration,
+        media_type: meta.media_type,
+        status: meta.status,
+        start_date: meta.start_date,
+        end_date: meta.end_date,
+        season: meta.season,
+        broadcast: meta.broadcast,
+        genres: meta.genres,
+        studios: meta.studios,
+        synopsis: meta.synopsis
+      };
+    }
+
+    return {
+      _source: meta._source || 'jikan',
+      id: meta.mal_id || meta.id,
+      title: meta.title,
+      url: meta.url || (meta.mal_id ? `https://myanimelist.net/anime/${meta.mal_id}` : ''),
+      mean: meta.score || meta.mean,
+      rank: meta.rank,
+      popularity: meta.popularity,
+      num_episodes: meta.episodes || meta.num_episodes,
+      average_episode_duration: meta.duration,
+      media_type: meta.type,
+      status: meta.status || meta.broadcast?.status,
+      start_date: meta.aired?.from || meta.start_date,
+      end_date: meta.aired?.to || meta.end_date,
+      season: meta.season ? { season: meta.season, year: meta.year } : meta.season,
+      broadcast: meta.broadcast,
+      genres: meta.genres,
+      studios: meta.studios,
+      synopsis: meta.synopsis
+    };
+  }
+
   function renderMeta(meta) {
     metaContainer.innerHTML = '';
     if (!meta) {
@@ -207,16 +346,35 @@
       return;
     }
 
-    const status = meta.status || meta.broadcast?.status || '';
-    const airedFrom = meta.aired?.from || meta.from || '';
-    const broadcastDay = meta.broadcast?.day || '';
+    const normalized = normalizeMeta(meta);
+    if (!normalized) {
+      renderMeta(null);
+      return;
+    }
+
+    const status = normalized.status || '';
+    const airedFrom = normalized.start_date || '';
+    const airedTo = normalized.end_date || '';
+    const broadcastDay = normalized.broadcast?.day || normalized.broadcast?.day_of_the_week || '';
+    const broadcastTime = normalized.broadcast?.time || normalized.broadcast?.start_time || '';
+    const score = normalized.mean;
+    const episodes = normalized.num_episodes;
+    const duration = normalized.average_episode_duration;
+    const mediaType = normalized.media_type;
+    const season = normalized.season;
+    const genres = normalized.genres;
+    const studios = normalized.studios;
+    const synopsis = normalized.synopsis;
+    const rank = normalized.rank;
+    const popularity = normalized.popularity;
 
     if (status) {
       const statusLine = document.createElement('div');
       statusLine.style.display = 'flex';
       statusLine.style.alignItems = 'center';
       statusLine.style.gap = '8px';
-      statusLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10" opacity="0.2"/><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 15h-2v-2h2zm0-4h-2V7h2z"/></svg><span style="font-weight: 600; opacity: 0.9;">Status:</span><span style="flex: 1;">${status === 'Currently Airing' ? 'Em andamento' : status}</span>`;
+      const statusLabel = statusMap[status] || (status === 'Currently Airing' ? 'Em andamento' : status);
+      statusLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10" opacity="0.2"/><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 15h-2v-2h2zm0-4h-2V7h2z"/></svg><span style="font-weight: 600; opacity: 0.9;">Status:</span><span style="flex: 1;">${statusLabel}</span>`;
       metaContainer.appendChild(statusLine);
     }
     
@@ -225,7 +383,8 @@
       dateLine.style.display = 'flex';
       dateLine.style.alignItems = 'center';
       dateLine.style.gap = '8px';
-      dateLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10z"/></svg><span style="font-weight: 600; opacity: 0.9;">Lançamento:</span><span style="flex: 1;">${formatDatePtBr(airedFrom)}</span>`;
+      const endLabel = airedTo ? ` até ${formatDatePtBr(airedTo)}` : '';
+      dateLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10z"/></svg><span style="font-weight: 600; opacity: 0.9;">Lançamento:</span><span style="flex: 1;">${formatDatePtBr(airedFrom)}${endLabel}</span>`;
       metaContainer.appendChild(dateLine);
     }
     
@@ -234,27 +393,167 @@
       dayLine.style.display = 'flex';
       dayLine.style.alignItems = 'center';
       dayLine.style.gap = '8px';
-      const dayPt = dayMap[broadcastDay] || broadcastDay;
-      dayLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg><span style="font-weight: 600; opacity: 0.9;">Dia:</span><span style="flex: 1;">${dayPt}</span>`;
+      const dayPt = dayMap[broadcastDay] || malDayMap[broadcastDay?.toLowerCase()] || broadcastDay;
+      const timeInfo = broadcastTime ? ` às ${broadcastTime}` : '';
+      dayLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg><span style="font-weight: 600; opacity: 0.9;">Dia:</span><span style="flex: 1;">${dayPt}${timeInfo}</span>`;
       metaContainer.appendChild(dayLine);
+    }
+
+    if (score) {
+      const scoreLine = document.createElement('div');
+      scoreLine.style.display = 'flex';
+      scoreLine.style.alignItems = 'center';
+      scoreLine.style.gap = '8px';
+      scoreLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg><span style="font-weight: 600; opacity: 0.9;">Nota MAL:</span><span style="flex: 1;">${score}</span>`;
+      metaContainer.appendChild(scoreLine);
+    }
+
+    if (episodes) {
+      const epLine = document.createElement('div');
+      epLine.style.display = 'flex';
+      epLine.style.alignItems = 'center';
+      epLine.style.gap = '8px';
+      epLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M4 6h16v12H4z"/><path d="M2 4h20v16H2z" opacity="0.3"/></svg><span style="font-weight: 600; opacity: 0.9;">Episódios:</span><span style="flex: 1;">${episodes}${duration ? ` • ${formatDuration(duration)}` : ''}</span>`;
+      metaContainer.appendChild(epLine);
+    }
+
+    if (mediaType) {
+      const typeLine = document.createElement('div');
+      typeLine.style.display = 'flex';
+      typeLine.style.alignItems = 'center';
+      typeLine.style.gap = '8px';
+      const typeLabel = mediaTypeMap[mediaType] || mediaType;
+      typeLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M3 4h18v12H3z"/><path d="M8 20h8v-2H8z"/></svg><span style="font-weight: 600; opacity: 0.9;">Formato:</span><span style="flex: 1;">${typeLabel}</span>`;
+      metaContainer.appendChild(typeLine);
+    }
+
+    if (season && (season.season || season.year)) {
+      const seasonLine = document.createElement('div');
+      seasonLine.style.display = 'flex';
+      seasonLine.style.alignItems = 'center';
+      seasonLine.style.gap = '8px';
+      const seasonLabel = [season.season, season.year].filter(Boolean).join(' ');
+      seasonLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l4 4h-3v6h-2V6H8z"/><path d="M6 14h12v8H6z"/></svg><span style="font-weight: 600; opacity: 0.9;">Temporada:</span><span style="flex: 1;">${seasonLabel}</span>`;
+      metaContainer.appendChild(seasonLine);
+    }
+
+    if (rank || popularity) {
+      const rankLine = document.createElement('div');
+      rankLine.style.display = 'flex';
+      rankLine.style.alignItems = 'center';
+      rankLine.style.gap = '8px';
+      const info = [
+        rank ? `Rank #${rank}` : '',
+        popularity ? `Popularidade #${popularity}` : ''
+      ].filter(Boolean).join(' • ');
+      rankLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M5 3h4v18H5zM10 9h4v12h-4zM15 13h4v8h-4z"/></svg><span style="font-weight: 600; opacity: 0.9;">Ranking:</span><span style="flex: 1;">${info}</span>`;
+      metaContainer.appendChild(rankLine);
+    }
+
+    if (studios?.length) {
+      const studioLine = document.createElement('div');
+      studioLine.style.display = 'flex';
+      studioLine.style.alignItems = 'center';
+      studioLine.style.gap = '8px';
+      const studioNames = studios.map(s => s.name).join(', ');
+      studioLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M3 21h18v-2H3z"/><path d="M6 19V5l6-3 6 3v14z"/></svg><span style="font-weight: 600; opacity: 0.9;">Estúdio:</span><span style="flex: 1;">${studioNames}</span>`;
+      metaContainer.appendChild(studioLine);
+    }
+
+    if (genres?.length) {
+      const genreLine = document.createElement('div');
+      genreLine.style.display = 'flex';
+      genreLine.style.alignItems = 'center';
+      genreLine.style.gap = '8px';
+      const genreNames = genres.map(g => g.name).join(', ');
+      genreLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M3 4h18v4H3z"/><path d="M3 10h18v10H3z"/></svg><span style="font-weight: 600; opacity: 0.9;">Gêneros:</span><span style="flex: 1;">${genreNames}</span>`;
+      metaContainer.appendChild(genreLine);
+    }
+
+    if (synopsis) {
+      const synopsisLine = document.createElement('div');
+      synopsisLine.style.display = 'flex';
+      synopsisLine.style.alignItems = 'flex-start';
+      synopsisLine.style.gap = '8px';
+      const short = synopsis.length > 240 ? `${synopsis.slice(0, 237)}...` : synopsis;
+      synopsisLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8; margin-top: 3px;" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16v16H4z" opacity="0.2"/><path d="M8 8h8v2H8zm0 4h8v2H8zm0 4h6v2H8z"/></svg><span style="font-weight: 600; opacity: 0.9;">Sinopse:</span><span style="flex: 1;">${short}</span>`;
+      metaContainer.appendChild(synopsisLine);
+    }
+
+    const actions = document.createElement('div');
+    actions.style.display = 'flex';
+    actions.style.flexWrap = 'wrap';
+    actions.style.gap = '8px';
+    actions.style.marginTop = '4px';
+
+    if (normalized.url) {
+      const malLink = document.createElement('a');
+      malLink.href = normalized.url;
+      malLink.target = '_blank';
+      malLink.rel = 'noreferrer';
+      malLink.textContent = 'Abrir no MyAnimeList';
+      malLink.style.padding = '6px 10px';
+      malLink.style.borderRadius = '6px';
+      malLink.style.background = 'rgba(102, 126, 234, 0.2)';
+      malLink.style.color = '#c7d2fe';
+      malLink.style.fontSize = '12px';
+      malLink.style.textDecoration = 'none';
+      actions.appendChild(malLink);
+    }
+
+    const refreshBtn = document.createElement('button');
+    refreshBtn.type = 'button';
+    refreshBtn.textContent = 'Atualizar info';
+    refreshBtn.style.padding = '6px 10px';
+    refreshBtn.style.borderRadius = '6px';
+    refreshBtn.style.border = '1px solid rgba(102, 126, 234, 0.4)';
+    refreshBtn.style.background = 'transparent';
+    refreshBtn.style.color = '#c7d2fe';
+    refreshBtn.style.fontSize = '12px';
+    refreshBtn.style.cursor = 'pointer';
+    refreshBtn.addEventListener('click', () => getAnimeInfo(true));
+    actions.appendChild(refreshBtn);
+
+    const sourceBadge = document.createElement('span');
+    sourceBadge.textContent = normalized._source === 'mal' ? 'Fonte: MyAnimeList' : 'Fonte: Jikan';
+    sourceBadge.style.fontSize = '11px';
+    sourceBadge.style.opacity = '0.8';
+    sourceBadge.style.marginLeft = 'auto';
+    actions.appendChild(sourceBadge);
+
+    metaContainer.appendChild(actions);
+
+    if (!malClientId) {
+      const hint = document.createElement('span');
+      hint.textContent = 'Adicione seu Client ID no popup para usar a API oficial do MyAnimeList.';
+      hint.style.fontSize = '11px';
+      hint.style.opacity = '0.7';
+      hint.style.marginTop = '2px';
+      metaContainer.appendChild(hint);
     }
   }
 
   async function getAnimeInfo(forceRefresh) {
     const storageKey = 'animes';
-    chrome.storage.local.get([storageKey], async res => {
+    chrome.storage.local.get([storageKey, 'malClientId'], async res => {
       const animes = res[storageKey] || {};
       const cached = animes[animeName] && animes[animeName].meta;
+      const clientId = (res.malClientId || '').trim();
+      malClientId = clientId;
       const now = Date.now();
-      if (!forceRefresh && cached && cached._fetchedAt && (now - cached._fetchedAt) < 24 * 60 * 60 * 1000) {
+      const cachedIsMal = cached && (cached._source === 'mal' || cached.media_type);
+      if (!forceRefresh && cached && cached._fetchedAt && (now - cached._fetchedAt) < 24 * 60 * 60 * 1000 && (!clientId || cachedIsMal)) {
         renderMeta(cached);
         return;
       }
 
       const searchTitle = normalizeTitleForSearch(animeName);
-      const meta = await fetchFromJikan(searchTitle || animeName);
+      let meta = await fetchFromMyAnimeList(searchTitle || animeName, clientId);
+      if (!meta) {
+        meta = await fetchFromJikan(searchTitle || animeName);
+      }
       if (meta) {
-        const toSave = Object.assign({}, meta, { _fetchedAt: Date.now() });
+        const toSave = Object.assign({}, meta, { _fetchedAt: Date.now(), _source: meta._source || (clientId ? 'mal' : 'jikan') });
         if (!animes[animeName]) animes[animeName] = { vistos: [], favorito: false, url: animeUrl, image: posterImg };
         animes[animeName].meta = toSave;
         chrome.storage.local.set({ animes }, () => renderMeta(toSave));
