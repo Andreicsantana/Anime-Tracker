@@ -6,8 +6,10 @@ Instalação rápida (Chrome / Edge)
 2. Clique em *Load unpacked* e selecione a pasta `anime-tracker-extension`.
 3. Abra uma página de anime em `https://animesonlinecc.to/*` para ver os botões.
 
-## Recursos
+## MyAnimeList API (opcional)
 
-- Marca episódios vistos automaticamente.
-- Salva a minutagem do episódio para continuar de onde parou.
-- Mostra uma lista de "Continuar assistindo" no popup.
+Para puxar informações oficiais do MyAnimeList:
+
+1. Gere um Client ID em https://myanimelist.net/apiconfig
+2. Abra o popup da extensão e clique em **Configurações**.
+3. Cole o Client ID no campo e salve.
