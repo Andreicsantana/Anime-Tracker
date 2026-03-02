@@ -147,20 +147,8 @@
   metaContainer.style.gap = '8px';
   metaContainer.style.color = '#bbb';
   titleEl.parentNode.insertBefore(metaContainer, markAllBtn.nextSibling);
-  let malClientId = '';
-
-  function normalizeTitleForSearch(t) {
-    if (!t) return t;
-    return t.replace(/\bepis[oó]d?ios?\b.*$/i, '').trim();
-  }
-
-  function normalizeKey(t) {
-    return (t || '')
-      .toString()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '')
-      .trim();
-  }
+  const metaApi = window.AnimeTrackerMeta;
+  if (!metaApi) return;
 
   function formatDatePtBr(iso) {
     if (!iso) return '';
@@ -181,7 +169,7 @@
     Sunday: 'domingo'
   };
 
-  const malDayMap = {
+  const weekdayMap = {
     monday: 'segunda-feira',
     tuesday: 'terça-feira',
     wednesday: 'quarta-feira',
@@ -212,129 +200,6 @@
     return `${mins} min`;
   }
 
-  function buildMalHeaders(clientId) {
-    return clientId ? { 'X-MAL-CLIENT-ID': clientId } : {};
-  }
-
-  async function fetchFromMyAnimeList(title, clientId) {
-    if (!clientId) return null;
-    try {
-      const q = encodeURIComponent(title);
-      const fields = [
-        'alternative_titles',
-        'mean',
-        'rank',
-        'popularity',
-        'num_episodes',
-        'average_episode_duration',
-        'start_date',
-        'end_date',
-        'season',
-        'broadcast',
-        'media_type',
-        'status',
-        'genres',
-        'studios',
-        'synopsis'
-      ].join(',');
-      const res = await fetch(`https://api.myanimelist.net/v2/anime?q=${q}&limit=5&fields=${fields}`, {
-        headers: buildMalHeaders(clientId)
-      });
-      if (!res.ok) throw new Error(`search failed ${res.status}`);
-      const json = await res.json();
-      const results = json.data || [];
-      if (!results.length) return null;
-
-      const targetNorm = normalizeKey(title);
-      const match = results.find(({ node }) => {
-        const alt = node.alternative_titles || {};
-        const variants = [node.title, alt.en, alt.ja, ...(alt.synonyms || [])].filter(Boolean);
-        return variants.some(v => normalizeKey(v) === targetNorm);
-      }) || results[0];
-
-      const detailRes = await fetch(`https://api.myanimelist.net/v2/anime/${match.node.id}?fields=${fields}`, {
-        headers: buildMalHeaders(clientId)
-      });
-      if (!detailRes.ok) return match.node;
-      const detailJson = await detailRes.json();
-      return detailJson;
-    } catch (e) {
-      console.error('AnimeTracker:MAL fetch error', e);
-      return null;
-    }
-  }
-
-  async function fetchFromJikan(title) {
-    try {
-      const q = encodeURIComponent(title);
-      const res = await fetch(`https://api.jikan.moe/v4/anime?q=${q}&limit=5`);
-      if (!res.ok) throw new Error('search failed ' + res.status);
-      const json = await res.json();
-      const results = json.data || [];
-      if (!results || results.length === 0) return null;
-
-      const norm = s => (s || '').toString().toLowerCase().replace(/[^a-z0-9]+/g, '').trim();
-      const targetNorm = norm(title);
-      let match = results.find(x => norm(x.title) === targetNorm || norm(x.title_english || '') === targetNorm);
-      if (!match) match = results[0];
-
-      const detailRes = await fetch(`https://api.jikan.moe/v4/anime/${match.mal_id}`);
-      if (!detailRes.ok) return match;
-      const detailJson = await detailRes.json();
-      return detailJson.data || match;
-    } catch (e) {
-      console.error('AnimeTracker:Jikan fetch error', e);
-      return null;
-    }
-  }
-
-  function normalizeMeta(meta) {
-    if (!meta) return null;
-    if (meta._source === 'mal' || meta.id && meta.media_type) {
-      return {
-        _source: 'mal',
-        id: meta.id,
-        title: meta.title,
-        url: meta.url || (meta.id ? `https://myanimelist.net/anime/${meta.id}` : ''),
-        mean: meta.mean,
-        rank: meta.rank,
-        popularity: meta.popularity,
-        num_episodes: meta.num_episodes,
-        average_episode_duration: meta.average_episode_duration,
-        media_type: meta.media_type,
-        status: meta.status,
-        start_date: meta.start_date,
-        end_date: meta.end_date,
-        season: meta.season,
-        broadcast: meta.broadcast,
-        genres: meta.genres,
-        studios: meta.studios,
-        synopsis: meta.synopsis
-      };
-    }
-
-    return {
-      _source: meta._source || 'jikan',
-      id: meta.mal_id || meta.id,
-      title: meta.title,
-      url: meta.url || (meta.mal_id ? `https://myanimelist.net/anime/${meta.mal_id}` : ''),
-      mean: meta.score || meta.mean,
-      rank: meta.rank,
-      popularity: meta.popularity,
-      num_episodes: meta.episodes || meta.num_episodes,
-      average_episode_duration: meta.duration,
-      media_type: meta.type,
-      status: meta.status || meta.broadcast?.status,
-      start_date: meta.aired?.from || meta.start_date,
-      end_date: meta.aired?.to || meta.end_date,
-      season: meta.season ? { season: meta.season, year: meta.year } : meta.season,
-      broadcast: meta.broadcast,
-      genres: meta.genres,
-      studios: meta.studios,
-      synopsis: meta.synopsis
-    };
-  }
-
   function renderMeta(meta) {
     metaContainer.innerHTML = '';
     if (!meta) {
@@ -346,7 +211,7 @@
       return;
     }
 
-    const normalized = normalizeMeta(meta);
+    const normalized = metaApi.normalizeMeta(meta);
     if (!normalized) {
       renderMeta(null);
       return;
@@ -393,7 +258,7 @@
       dayLine.style.display = 'flex';
       dayLine.style.alignItems = 'center';
       dayLine.style.gap = '8px';
-      const dayPt = dayMap[broadcastDay] || malDayMap[broadcastDay?.toLowerCase()] || broadcastDay;
+      const dayPt = dayMap[broadcastDay] || weekdayMap[broadcastDay?.toLowerCase()] || broadcastDay;
       const timeInfo = broadcastTime ? ` às ${broadcastTime}` : '';
       dayLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg><span style="font-weight: 600; opacity: 0.9;">Dia:</span><span style="flex: 1;">${dayPt}${timeInfo}</span>`;
       metaContainer.appendChild(dayLine);
@@ -404,7 +269,7 @@
       scoreLine.style.display = 'flex';
       scoreLine.style.alignItems = 'center';
       scoreLine.style.gap = '8px';
-      scoreLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg><span style="font-weight: 600; opacity: 0.9;">Nota MAL:</span><span style="flex: 1;">${score}</span>`;
+      scoreLine.innerHTML = `<svg style="flex-shrink: 0; width: 16px; height: 16px; opacity: 0.8;" viewBox="0 0 24 24" fill="currentColor"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg><span style="font-weight: 600; opacity: 0.9;">Nota:</span><span style="flex: 1;">${score}</span>`;
       metaContainer.appendChild(scoreLine);
     }
 
@@ -487,18 +352,18 @@
     actions.style.marginTop = '4px';
 
     if (normalized.url) {
-      const malLink = document.createElement('a');
-      malLink.href = normalized.url;
-      malLink.target = '_blank';
-      malLink.rel = 'noreferrer';
-      malLink.textContent = 'Abrir no MyAnimeList';
-      malLink.style.padding = '6px 10px';
-      malLink.style.borderRadius = '6px';
-      malLink.style.background = 'rgba(102, 126, 234, 0.2)';
-      malLink.style.color = '#c7d2fe';
-      malLink.style.fontSize = '12px';
-      malLink.style.textDecoration = 'none';
-      actions.appendChild(malLink);
+      const infoLink = document.createElement('a');
+      infoLink.href = normalized.url;
+      infoLink.target = '_blank';
+      infoLink.rel = 'noreferrer';
+      infoLink.textContent = 'Abrir fonte';
+      infoLink.style.padding = '6px 10px';
+      infoLink.style.borderRadius = '6px';
+      infoLink.style.background = 'rgba(102, 126, 234, 0.2)';
+      infoLink.style.color = '#c7d2fe';
+      infoLink.style.fontSize = '12px';
+      infoLink.style.textDecoration = 'none';
+      actions.appendChild(infoLink);
     }
 
     const refreshBtn = document.createElement('button');
@@ -515,7 +380,7 @@
     actions.appendChild(refreshBtn);
 
     const sourceBadge = document.createElement('span');
-    sourceBadge.textContent = normalized._source === 'mal' ? 'Fonte: MyAnimeList' : 'Fonte: Jikan';
+    sourceBadge.textContent = 'Fonte: Jikan';
     sourceBadge.style.fontSize = '11px';
     sourceBadge.style.opacity = '0.8';
     sourceBadge.style.marginLeft = 'auto';
@@ -523,40 +388,23 @@
 
     metaContainer.appendChild(actions);
 
-    if (!malClientId) {
-      const hint = document.createElement('span');
-      hint.textContent = 'Adicione seu Client ID no popup para usar a API oficial do MyAnimeList.';
-      hint.style.fontSize = '11px';
-      hint.style.opacity = '0.7';
-      hint.style.marginTop = '2px';
-      metaContainer.appendChild(hint);
-    }
   }
 
   async function getAnimeInfo(forceRefresh) {
     const storageKey = 'animes';
-    chrome.storage.local.get([storageKey, 'malClientId'], async res => {
+    chrome.storage.local.get([storageKey], async res => {
       const animes = res[storageKey] || {};
       const cached = animes[animeName] && animes[animeName].meta;
-      const clientId = (res.malClientId || '').trim();
-      malClientId = clientId;
-      const now = Date.now();
-      const cachedIsMal = cached && (cached._source === 'mal' || cached.media_type);
-      if (!forceRefresh && cached && cached._fetchedAt && (now - cached._fetchedAt) < 24 * 60 * 60 * 1000 && (!clientId || cachedIsMal)) {
+      if (!forceRefresh && metaApi.isFreshCache(cached)) {
         renderMeta(cached);
         return;
       }
 
-      const searchTitle = normalizeTitleForSearch(animeName);
-      let meta = await fetchFromMyAnimeList(searchTitle || animeName, clientId);
-      if (!meta) {
-        meta = await fetchFromJikan(searchTitle || animeName);
-      }
+      const meta = await metaApi.fetchAnimeMeta(animeName);
       if (meta) {
-        const toSave = Object.assign({}, meta, { _fetchedAt: Date.now(), _source: meta._source || (clientId ? 'mal' : 'jikan') });
         if (!animes[animeName]) animes[animeName] = { vistos: [], favorito: false, url: animeUrl, image: posterImg };
-        animes[animeName].meta = toSave;
-        chrome.storage.local.set({ animes }, () => renderMeta(toSave));
+        animes[animeName].meta = meta;
+        chrome.storage.local.set({ animes }, () => renderMeta(meta));
       } else {
         renderMeta(null);
       }

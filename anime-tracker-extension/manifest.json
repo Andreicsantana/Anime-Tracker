@@ -5,13 +5,12 @@
   "description": "Marca episódios vistos e favoritos para animesonlinecc.to",
   "permissions": ["storage"],
   "host_permissions": [
-    "https://api.jikan.moe/*",
-    "https://api.myanimelist.net/*"
+    "https://api.jikan.moe/*"
   ],
   "content_scripts": [
     {
       "matches": ["https://animesonlinecc.to/*"],
-      "js": ["content.js"],
+      "js": ["anime-meta.js", "content.js"],
       "css": ["style.css"]
     }
   ],

@@ -6,10 +6,6 @@ Instalação rápida (Chrome / Edge)
 2. Clique em *Load unpacked* e selecione a pasta `anime-tracker-extension`.
 3. Abra uma página de anime em `https://animesonlinecc.to/*` para ver os botões.
 
-## MyAnimeList API (opcional)
+## Dados dos animes
 
-Para puxar informações oficiais do MyAnimeList:
-
-1. Gere um Client ID em https://myanimelist.net/apiconfig
-2. Abra o popup da extensão e clique em **Configurações**.
-3. Cole o Client ID no campo e salve.
+As informações extras dos animes são buscadas via Jikan API e salvas em cache local por 24h.
