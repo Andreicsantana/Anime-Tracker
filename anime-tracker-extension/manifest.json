@@ -9,7 +9,11 @@
   ],
   "content_scripts": [
     {
-      "matches": ["https://animesonlinecc.to/*"],
+      "matches": [
+        "https://animesonlinecc.to/*",
+        "https://www.blogger.com/video.g*"
+      ],
+      "all_frames": true,
       "js": ["anime-meta.js", "content.js"],
       "css": ["style.css"]
     }

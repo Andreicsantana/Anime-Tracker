@@ -1,4 +1,428 @@
 (() => {
+  const FRAME_CONTEXT_KEY = 'episodeFrameContext';
+  const isBloggerVideoFrame = /https:\/\/www\.blogger\.com\/video\.g/i.test(location.href);
+
+  if (isBloggerVideoFrame) {
+    const STORAGE_KEY = 'animes';
+    const PROGRESS_FIELD = 'episodeProgress';
+    const MIN_PROGRESS_SECONDS = 8;
+    const SAVE_EVERY_MS = 5000;
+    const END_THRESHOLD_SECONDS = 15;
+
+    function normalizeFrameUrl(url) {
+      return (url || '').toString().split('#')[0];
+    }
+
+    function normalizeNameKey(value) {
+      return (value || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    }
+
+    function getStorage(keys) {
+      return new Promise(resolve => chrome.storage.local.get(keys, resolve));
+    }
+
+    function setStorage(payload) {
+      return new Promise(resolve => chrome.storage.local.set(payload, resolve));
+    }
+
+    function ensureAnimeRecord(animes, key) {
+      if (!animes[key]) {
+        animes[key] = { vistos: [], favorito: false, url: '', image: null, [PROGRESS_FIELD]: {} };
+      }
+
+      if (!Array.isArray(animes[key].vistos)) animes[key].vistos = [];
+      if (!animes[key][PROGRESS_FIELD] || typeof animes[key][PROGRESS_FIELD] !== 'object') {
+        animes[key][PROGRESS_FIELD] = {};
+      }
+
+      return animes[key];
+    }
+
+    function findAnimeStorageKey(animes, animeName) {
+      for (const name in animes) {
+        const normalizedStored = normalizeNameKey(name);
+        const normalizedCurrent = normalizeNameKey(animeName);
+        if (
+          normalizedStored === normalizedCurrent ||
+          normalizedStored.includes(normalizedCurrent) ||
+          normalizedCurrent.includes(normalizedStored)
+        ) {
+          return name;
+        }
+      }
+      return animeName;
+    }
+
+    function formatTime(seconds) {
+      const total = Math.max(0, Math.floor(Number(seconds) || 0));
+      const mins = Math.floor(total / 60);
+      const secs = total % 60;
+      return `${mins}:${String(secs).padStart(2, '0')}`;
+    }
+
+    function findYouTubePlayerFrame() {
+      return document.querySelector('iframe.eB2ejb[src*="youtube"], iframe[src*="youtube.googleapis.com/embed"], iframe[src*="youtube.com/embed"]');
+    }
+
+    function findBloggerVideoElement() {
+      return document.querySelector('.html5-main-video, video.video-stream, video');
+    }
+
+    function waitForBloggerPlayer(timeoutMs = 30000) {
+      return new Promise(resolve => {
+        const pick = () => {
+          const directVideo = findBloggerVideoElement();
+          if (directVideo) return { type: 'video', element: directVideo };
+
+          const nestedFrame = findYouTubePlayerFrame();
+          if (nestedFrame) return { type: 'iframe', element: nestedFrame };
+
+          return null;
+        };
+
+        const immediate = pick();
+        if (immediate) {
+          resolve(immediate);
+          return;
+        }
+
+        const startedAt = Date.now();
+        const observer = new MutationObserver(() => {
+          const found = pick();
+          if (found) {
+            observer.disconnect();
+            resolve(found);
+            return;
+          }
+
+          if ((Date.now() - startedAt) >= timeoutMs) {
+            observer.disconnect();
+            resolve(null);
+          }
+        });
+
+        observer.observe(document.documentElement || document.body, { childList: true, subtree: true });
+
+        window.setTimeout(() => {
+          observer.disconnect();
+          resolve(pick());
+        }, timeoutMs);
+      });
+    }
+
+    function buildPlayerMessage(event, func, args, id) {
+      const payload = { event };
+      if (func) payload.func = func;
+      if (args) payload.args = args;
+      if (id) payload.id = id;
+      return JSON.stringify(payload);
+    }
+
+    function sendPlayerCommand(playerFrame, command, args = []) {
+      if (!playerFrame || !playerFrame.contentWindow) return;
+      playerFrame.contentWindow.postMessage(buildPlayerMessage('command', command, args, playerFrame.id), '*');
+    }
+
+    function startYouTubeBridge(playerFrame, playerState) {
+      if (!playerFrame || !playerFrame.contentWindow) return;
+
+      const onMessage = event => {
+        if (event.source !== playerFrame.contentWindow) return;
+
+        let payload = event.data;
+        if (typeof payload === 'string') {
+          try { payload = JSON.parse(payload); } catch (e) { return; }
+        }
+        if (!payload || typeof payload !== 'object') return;
+
+        if (payload.event === 'onStateChange') {
+          playerState.state = Number(payload.info);
+          return;
+        }
+
+        if (payload.event === 'infoDelivery' && payload.info) {
+          if (typeof payload.info.currentTime === 'number') playerState.currentTime = payload.info.currentTime;
+          if (typeof payload.info.duration === 'number') playerState.duration = payload.info.duration;
+          if (typeof payload.info.playerState === 'number') playerState.state = payload.info.playerState;
+        }
+      };
+
+      window.addEventListener('message', onMessage);
+
+      playerFrame.contentWindow.postMessage(buildPlayerMessage('listening', null, null, playerFrame.id), '*');
+      sendPlayerCommand(playerFrame, 'addEventListener', ['onStateChange']);
+      sendPlayerCommand(playerFrame, 'addEventListener', ['onReady']);
+
+      const heartbeat = window.setInterval(() => {
+        sendPlayerCommand(playerFrame, 'getCurrentTime');
+        sendPlayerCommand(playerFrame, 'getDuration');
+      }, 1000);
+
+      const cleanup = () => {
+        window.removeEventListener('message', onMessage);
+        window.clearInterval(heartbeat);
+      };
+
+      window.addEventListener('beforeunload', cleanup, { once: true });
+      return cleanup;
+    }
+
+    function renderResumePrompt(hostElement, savedSeconds, onResume, onRestart) {
+      const existing = document.querySelector('.anime-tracker-resume-tag');
+      if (existing) existing.remove();
+
+      const host = hostElement.closest('.html5-video-container') || hostElement.parentElement || document.body;
+      if (!host) return;
+
+      if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+
+      const tag = document.createElement('div');
+      tag.className = 'anime-tracker-resume-tag';
+      tag.innerHTML = `
+        <div class="anime-tracker-resume-title">Retomar episódio?</div>
+        <div class="anime-tracker-resume-text">Você parou em <strong>${formatTime(savedSeconds)}</strong>.</div>
+        <div class="anime-tracker-resume-actions">
+          <button type="button" class="anime-tracker-resume-btn anime-tracker-resume-yes">Voltar de onde parou</button>
+          <button type="button" class="anime-tracker-resume-btn anime-tracker-resume-no">Começar do início</button>
+        </div>
+      `;
+
+      tag.querySelector('.anime-tracker-resume-yes').addEventListener('click', () => {
+        onResume();
+        tag.remove();
+      });
+
+      tag.querySelector('.anime-tracker-resume-no').addEventListener('click', () => {
+        onRestart();
+        tag.remove();
+      });
+
+      host.appendChild(tag);
+    }
+
+    async function bootFrameResume() {
+      const frameUrl = normalizeFrameUrl(location.href);
+      const referrer = normalizeFrameUrl(document.referrer || '');
+      const data = await getStorage([FRAME_CONTEXT_KEY, STORAGE_KEY]);
+      const frameContextMap = data[FRAME_CONTEXT_KEY] || {};
+      const animes = data[STORAGE_KEY] || {};
+
+      let context = frameContextMap[frameUrl];
+      if (!context && referrer) {
+        context = Object.values(frameContextMap).find(item => normalizeFrameUrl(item?.episodeUrl) === referrer) || null;
+      }
+
+      if (!context || !context.animeName || !context.episodeUrl) {
+        console.warn('AnimeTracker: contexto do frame não encontrado; sem resume tracking no iframe', { frameUrl, referrer });
+        return;
+      }
+
+      const animeKey = findAnimeStorageKey(animes, context.animeName);
+      const episodeUrl = context.episodeUrl;
+      const record = ensureAnimeRecord(animes, animeKey);
+
+      console.debug('AnimeTracker: frame blogger ativo; aguardando player', {
+        frameUrl,
+        readyState: document.readyState,
+        hasBody: !!document.body
+      });
+
+      const framePlayer = await waitForBloggerPlayer(30000);
+
+      if (!framePlayer) {
+        console.warn('AnimeTracker: nenhum player encontrado após espera no frame blogger', {
+          frameUrl,
+          readyState: document.readyState
+        });
+        return;
+      }
+
+      if (framePlayer.type === 'video') {
+        const directVideo = framePlayer.element;
+        console.debug('AnimeTracker: player direto detectado no frame blogger; usando tracking por elemento video');
+
+        const saved = record[PROGRESS_FIELD][episodeUrl];
+        const savedSeconds = Number(saved?.time || 0);
+
+        if (savedSeconds > MIN_PROGRESS_SECONDS) {
+          renderResumePrompt(
+            directVideo,
+            savedSeconds,
+            () => {
+              try {
+                directVideo.currentTime = savedSeconds;
+                directVideo.play().catch(() => {});
+              } catch (e) {
+                console.error('AnimeTracker: seek direto falhou', e);
+              }
+            },
+            async () => {
+              const fresh = await getStorage([STORAGE_KEY]);
+              const map = fresh[STORAGE_KEY] || {};
+              const rec = ensureAnimeRecord(map, animeKey);
+              delete rec[PROGRESS_FIELD][episodeUrl];
+              await setStorage({ [STORAGE_KEY]: map });
+              try {
+                directVideo.currentTime = 0;
+                directVideo.pause();
+              } catch (e) {
+                console.error('AnimeTracker: restart direto falhou', e);
+              }
+            }
+          );
+        }
+
+        let lastSavedAt = 0;
+        let lastSavedSecond = -1;
+
+        const persistDirect = async (reason) => {
+          const current = Number(directVideo.currentTime || 0);
+          const duration = Number(directVideo.duration || 0);
+          if (!Number.isFinite(current)) return;
+
+          const rounded = Math.floor(current);
+          const nearEnd = Number.isFinite(duration) && duration > 0 && current >= Math.max(0, duration - END_THRESHOLD_SECONDS);
+
+          const fresh = await getStorage([STORAGE_KEY]);
+          const map = fresh[STORAGE_KEY] || {};
+          const rec = ensureAnimeRecord(map, animeKey);
+
+          if (nearEnd || reason === 'ended') {
+            delete rec[PROGRESS_FIELD][episodeUrl];
+            await setStorage({ [STORAGE_KEY]: map });
+            console.debug('AnimeTracker:progress cleared (iframe-direct)', { anime: animeKey, episodio: episodeUrl, reason, at: formatTime(rounded) });
+            return;
+          }
+
+          if (rounded < MIN_PROGRESS_SECONDS) return;
+          if (reason === 'timeupdate' && rounded === lastSavedSecond) return;
+
+          rec[PROGRESS_FIELD][episodeUrl] = {
+            time: rounded,
+            duration: Number.isFinite(duration) ? Math.floor(duration) : null,
+            updatedAt: Date.now()
+          };
+
+          await setStorage({ [STORAGE_KEY]: map });
+          console.debug('AnimeTracker:progress saved (iframe-direct)', { anime: animeKey, episodio: episodeUrl, reason, seconds: rounded, time: formatTime(rounded) });
+          lastSavedSecond = rounded;
+        };
+
+        directVideo.addEventListener('timeupdate', () => {
+          const now = Date.now();
+          if ((now - lastSavedAt) < SAVE_EVERY_MS) return;
+          lastSavedAt = now;
+          persistDirect('timeupdate').catch(() => {});
+        });
+
+        directVideo.addEventListener('pause', () => { persistDirect('pause').catch(() => {}); });
+        directVideo.addEventListener('seeking', () => { persistDirect('seeking').catch(() => {}); });
+        directVideo.addEventListener('ended', () => { persistDirect('ended').catch(() => {}); });
+
+        window.addEventListener('beforeunload', () => { persistDirect('beforeunload').catch(() => {}); });
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) persistDirect('hidden').catch(() => {});
+        });
+
+        return;
+      }
+
+      const playerFrame = framePlayer.element;
+
+      const playerState = { currentTime: 0, duration: 0, state: -1 };
+      startYouTubeBridge(playerFrame, playerState);
+
+      const saved = record[PROGRESS_FIELD][episodeUrl];
+      const savedSeconds = Number(saved?.time || 0);
+
+      if (savedSeconds > MIN_PROGRESS_SECONDS) {
+        renderResumePrompt(
+          playerFrame,
+          savedSeconds,
+          () => {
+            sendPlayerCommand(playerFrame, 'seekTo', [savedSeconds, true]);
+            sendPlayerCommand(playerFrame, 'playVideo');
+          },
+          async () => {
+            const fresh = await getStorage([STORAGE_KEY]);
+            const map = fresh[STORAGE_KEY] || {};
+            const rec = ensureAnimeRecord(map, animeKey);
+            delete rec[PROGRESS_FIELD][episodeUrl];
+            await setStorage({ [STORAGE_KEY]: map });
+            sendPlayerCommand(playerFrame, 'seekTo', [0, true]);
+            sendPlayerCommand(playerFrame, 'pauseVideo');
+          }
+        );
+      }
+
+      let lastSavedAt = 0;
+      let lastSavedSecond = -1;
+
+      const persist = async (reason) => {
+        const current = Number(playerState.currentTime || 0);
+        const duration = Number(playerState.duration || 0);
+        if (!Number.isFinite(current)) return;
+
+        const rounded = Math.floor(current);
+        const nearEnd = Number.isFinite(duration) && duration > 0 && current >= Math.max(0, duration - END_THRESHOLD_SECONDS);
+
+        const fresh = await getStorage([STORAGE_KEY]);
+        const map = fresh[STORAGE_KEY] || {};
+        const rec = ensureAnimeRecord(map, animeKey);
+
+        if (nearEnd || reason === 'ended') {
+          delete rec[PROGRESS_FIELD][episodeUrl];
+          await setStorage({ [STORAGE_KEY]: map });
+          console.debug('AnimeTracker:progress cleared (iframe)', { anime: animeKey, episodio: episodeUrl, reason, at: formatTime(rounded) });
+          return;
+        }
+
+        if (rounded < MIN_PROGRESS_SECONDS) return;
+        if (reason === 'timeupdate' && rounded === lastSavedSecond) return;
+
+        rec[PROGRESS_FIELD][episodeUrl] = {
+          time: rounded,
+          duration: Number.isFinite(duration) ? Math.floor(duration) : null,
+          updatedAt: Date.now()
+        };
+
+        await setStorage({ [STORAGE_KEY]: map });
+        console.debug('AnimeTracker:progress saved (iframe)', { anime: animeKey, episodio: episodeUrl, reason, seconds: rounded, time: formatTime(rounded) });
+        lastSavedSecond = rounded;
+      };
+
+      window.setInterval(() => {
+        if (playerState.state !== 1) return;
+        const now = Date.now();
+        if ((now - lastSavedAt) < SAVE_EVERY_MS) return;
+        lastSavedAt = now;
+        persist('timeupdate').catch(() => {});
+      }, 1000);
+
+      window.addEventListener('message', event => {
+        if (event.source !== playerFrame.contentWindow) return;
+        let payload = event.data;
+        if (typeof payload === 'string') {
+          try { payload = JSON.parse(payload); } catch (e) { return; }
+        }
+        if (!payload || payload.event !== 'onStateChange') return;
+        const state = Number(payload.info);
+        if (state === 2) persist('pause').catch(() => {});
+        if (state === 0) persist('ended').catch(() => {});
+      });
+
+      window.addEventListener('beforeunload', () => { persist('beforeunload').catch(() => {}); });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) persist('hidden').catch(() => {});
+      });
+
+      console.debug('AnimeTracker: resume tracking ativo dentro do iframe');
+    }
+
+    bootFrameResume().catch(e => console.error('AnimeTracker: frame resume boot error', e));
+    return;
+  }
+
   const isEpisodePage = /\/episodio\/[^\/]+\/$/.test(location.href);
   
   if (isEpisodePage) {
@@ -8,41 +432,295 @@
       .replace(/\s+Online.*$/i, '')
       .replace(/\s+-\s+Animes Online.*$/i, '')
       .trim();
-    
-    const currentEpUrl = location.href;
-    
-    chrome.storage.local.get(['animes'], res => {
-      const animes = res.animes || {};
-      
 
-      let targetAnimeName = null;
+    const currentEpUrl = location.href;
+    const STORAGE_KEY = 'animes';
+    const PROGRESS_FIELD = 'episodeProgress';
+    const MIN_PROGRESS_SECONDS = 8;
+    const SAVE_EVERY_MS = 5000;
+    const END_THRESHOLD_SECONDS = 15;
+
+    function normalizeNameKey(value) {
+      return (value || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+    }
+
+    function getStorage(keys) {
+      return new Promise(resolve => chrome.storage.local.get(keys, resolve));
+    }
+
+    function setStorage(payload) {
+      return new Promise(resolve => chrome.storage.local.set(payload, resolve));
+    }
+
+    function findAnimeStorageKey(animes) {
       for (const name in animes) {
-        const normalizedStored = name.toLowerCase().replace(/[^a-z0-9]+/g, '');
-        const normalizedCurrent = animeName.toLowerCase().replace(/[^a-z0-9]+/g, '');
-        if (normalizedStored === normalizedCurrent || 
-            normalizedStored.includes(normalizedCurrent) || 
-            normalizedCurrent.includes(normalizedStored)) {
-          targetAnimeName = name;
-          break;
+        const normalizedStored = normalizeNameKey(name);
+        const normalizedCurrent = normalizeNameKey(animeName);
+        if (
+          normalizedStored === normalizedCurrent ||
+          normalizedStored.includes(normalizedCurrent) ||
+          normalizedCurrent.includes(normalizedStored)
+        ) {
+          return name;
         }
       }
-      
-      if (!targetAnimeName) targetAnimeName = animeName;
-      
-      if (!animes[targetAnimeName]) {
-        animes[targetAnimeName] = { vistos: [], favorito: false, url: '', image: null };
+      return animeName;
+    }
+
+    function normalizeFrameUrl(url) {
+      return (url || '').toString().split('#')[0];
+    }
+
+    function ensureAnimeRecord(animes, key) {
+      if (!animes[key]) {
+        animes[key] = { vistos: [], favorito: false, url: '', image: null, [PROGRESS_FIELD]: {} };
       }
-      
-      const vistos = animes[targetAnimeName].vistos || [];
-      if (!vistos.includes(currentEpUrl)) {
-        vistos.push(currentEpUrl);
-        animes[targetAnimeName].vistos = vistos;
-        chrome.storage.local.set({ animes }, () => {
-          console.debug('AnimeTracker: Episódio marcado automaticamente', { anime: targetAnimeName, episodio: currentEpUrl });
+
+      if (!Array.isArray(animes[key].vistos)) animes[key].vistos = [];
+      if (!animes[key][PROGRESS_FIELD] || typeof animes[key][PROGRESS_FIELD] !== 'object') {
+        animes[key][PROGRESS_FIELD] = {};
+      }
+
+      return animes[key];
+    }
+
+    function formatTime(seconds) {
+      const total = Math.max(0, Math.floor(Number(seconds) || 0));
+      const mins = Math.floor(total / 60);
+      const secs = total % 60;
+      return `${mins}:${String(secs).padStart(2, '0')}`;
+    }
+
+    function seekVideo(video, seconds) {
+      const safe = Math.max(0, Number(seconds) || 0);
+      const apply = () => {
+        try {
+          video.currentTime = safe;
+        } catch (e) {
+          console.error('AnimeTracker: seek error', e);
+        }
+      };
+
+      if (video.readyState >= 1) {
+        apply();
+        return;
+      }
+
+      video.addEventListener('loadedmetadata', apply, { once: true });
+    }
+
+    function waitForEpisodeVideo(timeoutMs = 30000) {
+      return new Promise(resolve => {
+        const immediate = document.querySelector('.html5-main-video') || document.querySelector('video');
+        if (immediate) {
+          console.debug('AnimeTracker: vídeo encontrado imediatamente para resume tracking');
+          resolve(immediate);
+          return;
+        }
+
+        const startedAt = Date.now();
+        const observer = new MutationObserver(() => {
+          const video = document.querySelector('.html5-main-video') || document.querySelector('video');
+          if (video) {
+            observer.disconnect();
+            console.debug('AnimeTracker: vídeo encontrado via MutationObserver para resume tracking');
+            resolve(video);
+            return;
+          }
+
+          if ((Date.now() - startedAt) >= timeoutMs) {
+            observer.disconnect();
+            resolve(null);
+          }
         });
+
+        observer.observe(document.documentElement || document.body, { childList: true, subtree: true });
+
+        setTimeout(() => {
+          observer.disconnect();
+          const fallback = document.querySelector('.html5-main-video') || document.querySelector('video') || null;
+          if (!fallback) {
+            console.warn('AnimeTracker: nenhum vídeo encontrado para resume tracking (possível iframe externo/cross-origin)');
+          }
+          resolve(fallback);
+        }, timeoutMs);
+      });
+    }
+
+    function renderResumePrompt(video, savedSeconds, onResume, onRestart) {
+      const existing = document.querySelector('.anime-tracker-resume-tag');
+      if (existing) existing.remove();
+
+      const host = video.closest('.html5-video-container') || video.parentElement || document.body;
+      if (!host) return;
+
+      if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+
+      const tag = document.createElement('div');
+      tag.className = 'anime-tracker-resume-tag';
+      tag.innerHTML = `
+        <div class="anime-tracker-resume-title">Retomar episódio?</div>
+        <div class="anime-tracker-resume-text">Você parou em <strong>${formatTime(savedSeconds)}</strong>.</div>
+        <div class="anime-tracker-resume-actions">
+          <button type="button" class="anime-tracker-resume-btn anime-tracker-resume-yes">Voltar de onde parou</button>
+          <button type="button" class="anime-tracker-resume-btn anime-tracker-resume-no">Começar do início</button>
+        </div>
+      `;
+
+      tag.querySelector('.anime-tracker-resume-yes').addEventListener('click', () => {
+        onResume();
+        tag.remove();
+      });
+
+      tag.querySelector('.anime-tracker-resume-no').addEventListener('click', () => {
+        onRestart();
+        tag.remove();
+      });
+
+      host.appendChild(tag);
+    }
+
+    async function registerEpisodeFrameContext(animeKey) {
+      const iframes = Array.from(document.querySelectorAll('iframe.metaframe[src], .play-box-iframe iframe[src], iframe[src*="blogger.com/video.g"]'));
+      if (!iframes.length) {
+        console.warn('AnimeTracker: nenhum iframe de player encontrado para registrar contexto');
+        return;
       }
-    });
-    
+
+      const now = Date.now();
+      const contextPatch = {};
+      iframes.forEach(frame => {
+        const src = normalizeFrameUrl(frame.getAttribute('src'));
+        if (!src) return;
+        contextPatch[src] = {
+          animeName: animeKey,
+          episodeUrl: currentEpUrl,
+          updatedAt: now
+        };
+      });
+
+      const data = await getStorage([FRAME_CONTEXT_KEY]);
+      const currentMap = data[FRAME_CONTEXT_KEY] || {};
+      const oneDayMs = 24 * 60 * 60 * 1000;
+      const filtered = Object.fromEntries(
+        Object.entries(currentMap).filter(([_, value]) => (now - Number(value?.updatedAt || 0)) < oneDayMs)
+      );
+
+      const nextMap = Object.assign({}, filtered, contextPatch);
+      await setStorage({ [FRAME_CONTEXT_KEY]: nextMap });
+      console.debug('AnimeTracker: contexto de iframe registrado', { total: Object.keys(contextPatch).length });
+    }
+
+    async function bootEpisodeResume() {
+      console.debug('AnimeTracker: boot resume iniciado', { url: currentEpUrl, inIframe: window.top !== window });
+      const response = await getStorage([STORAGE_KEY]);
+      const animes = response[STORAGE_KEY] || {};
+      const animeKey = findAnimeStorageKey(animes);
+      const animeRecord = ensureAnimeRecord(animes, animeKey);
+
+      if (!animeRecord.vistos.includes(currentEpUrl)) {
+        animeRecord.vistos.push(currentEpUrl);
+      }
+
+      await setStorage({ [STORAGE_KEY]: animes });
+      await registerEpisodeFrameContext(animeKey);
+
+      const hasIframePlayer = !!document.querySelector('iframe[src*="blogger.com/video.g"], iframe.metaframe');
+      if (hasIframePlayer) {
+        console.debug('AnimeTracker: player em iframe detectado; tracking ocorrerá dentro do frame do player');
+        return;
+      }
+
+      const video = await waitForEpisodeVideo();
+      if (!video) return;
+
+      console.debug('AnimeTracker: listeners de resume conectados ao player');
+
+      const saved = animeRecord[PROGRESS_FIELD][currentEpUrl];
+      const savedSeconds = Number(saved?.time || 0);
+
+      if (savedSeconds > MIN_PROGRESS_SECONDS) {
+        renderResumePrompt(
+          video,
+          savedSeconds,
+          () => seekVideo(video, savedSeconds),
+          async () => {
+            const reload = await getStorage([STORAGE_KEY]);
+            const map = reload[STORAGE_KEY] || {};
+            const record = ensureAnimeRecord(map, animeKey);
+            delete record[PROGRESS_FIELD][currentEpUrl];
+            await setStorage({ [STORAGE_KEY]: map });
+            seekVideo(video, 0);
+          }
+        );
+      }
+
+      let lastSavedAt = 0;
+      let lastSavedSecond = -1;
+
+      const persist = async (reason) => {
+        const current = Number(video.currentTime || 0);
+        const duration = Number(video.duration || 0);
+        if (!Number.isFinite(current)) return;
+
+        const rounded = Math.floor(current);
+        const nearEnd = Number.isFinite(duration) && duration > 0 && current >= Math.max(0, duration - END_THRESHOLD_SECONDS);
+
+        const reload = await getStorage([STORAGE_KEY]);
+        const map = reload[STORAGE_KEY] || {};
+        const record = ensureAnimeRecord(map, animeKey);
+
+        if (nearEnd || reason === 'ended') {
+          delete record[PROGRESS_FIELD][currentEpUrl];
+          await setStorage({ [STORAGE_KEY]: map });
+          console.debug('AnimeTracker:progress cleared', {
+            anime: animeKey,
+            episodio: currentEpUrl,
+            reason,
+            at: formatTime(rounded)
+          });
+          return;
+        }
+
+        if (rounded < MIN_PROGRESS_SECONDS) return;
+        if (reason === 'timeupdate' && rounded === lastSavedSecond) return;
+
+        record[PROGRESS_FIELD][currentEpUrl] = {
+          time: rounded,
+          duration: Number.isFinite(duration) ? Math.floor(duration) : null,
+          updatedAt: Date.now()
+        };
+
+        await setStorage({ [STORAGE_KEY]: map });
+        console.debug('AnimeTracker:progress saved', {
+          anime: animeKey,
+          episodio: currentEpUrl,
+          reason,
+          seconds: rounded,
+          time: formatTime(rounded)
+        });
+        lastSavedSecond = rounded;
+      };
+
+      video.addEventListener('timeupdate', () => {
+        const now = Date.now();
+        if ((now - lastSavedAt) < SAVE_EVERY_MS) return;
+        lastSavedAt = now;
+        persist('timeupdate').catch(() => {});
+      });
+
+      video.addEventListener('pause', () => { persist('pause').catch(() => {}); });
+      video.addEventListener('seeking', () => { persist('seeking').catch(() => {}); });
+      video.addEventListener('ended', () => { persist('ended').catch(() => {}); });
+
+      window.addEventListener('beforeunload', () => { persist('beforeunload').catch(() => {}); });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) persist('hidden').catch(() => {});
+      });
+    }
+
+    bootEpisodeResume().catch(e => console.error('AnimeTracker: resume boot error', e));
+
 
     return;
   }
