@@ -135,8 +135,18 @@
         }
         if (!payload || typeof payload !== 'object') return;
 
+        if (payload.event === 'onReady') {
+          playerState.isReady = true;
+          playerState.readyAt = Date.now();
+          return;
+        }
+
         if (payload.event === 'onStateChange') {
           playerState.state = Number(payload.info);
+          if (playerState.state >= -1) {
+            playerState.isReady = true;
+            playerState.readyAt = Date.now();
+          }
           return;
         }
 
@@ -144,6 +154,8 @@
           if (typeof payload.info.currentTime === 'number') playerState.currentTime = payload.info.currentTime;
           if (typeof payload.info.duration === 'number') playerState.duration = payload.info.duration;
           if (typeof payload.info.playerState === 'number') playerState.state = payload.info.playerState;
+          playerState.isReady = true;
+          playerState.readyAt = Date.now();
         }
       };
 
@@ -179,10 +191,16 @@
       const tag = document.createElement('div');
       tag.className = 'anime-tracker-resume-tag';
       tag.innerHTML = `
-        <div class="anime-tracker-resume-title">Retomar episódio?</div>
-        <div class="anime-tracker-resume-text">Você parou em <strong>${formatTime(savedSeconds)}</strong>.</div>
+        <div class="anime-tracker-resume-header">
+          <svg class="anime-tracker-resume-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span class="anime-tracker-resume-title">Retomar episódio?</span>
+        </div>
+        <div class="anime-tracker-resume-text">Você parou em <span class="anime-tracker-resume-time">${formatTime(savedSeconds)}</span></div>
         <div class="anime-tracker-resume-actions">
-          <button type="button" class="anime-tracker-resume-btn anime-tracker-resume-yes">Voltar de onde parou</button>
+          <button type="button" class="anime-tracker-resume-btn anime-tracker-resume-yes">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            Voltar de onde parou
+          </button>
           <button type="button" class="anime-tracker-resume-btn anime-tracker-resume-no">Começar do início</button>
         </div>
       `;
@@ -329,8 +347,80 @@
 
       const playerFrame = framePlayer.element;
 
-      const playerState = { currentTime: 0, duration: 0, state: -1 };
+      const playerState = { currentTime: 0, duration: 0, state: -1, isReady: false, readyAt: 0, resumeRequest: null };
       startYouTubeBridge(playerFrame, playerState);
+
+      function resumeYouTubeFromSaved(targetSeconds) {
+        const target = Math.max(0, Number(targetSeconds) || 0);
+        if (!Number.isFinite(target)) return;
+
+        const request = {
+          id: Date.now() + Math.random(),
+          target,
+          tries: 0,
+          finished: false
+        };
+
+        playerState.resumeRequest = request;
+
+        const maxTries = 12;
+        const retryDelayMs = 450;
+
+        const attempt = () => {
+          const active = playerState.resumeRequest;
+          if (!active || active.id !== request.id || active.finished) return;
+
+          active.tries += 1;
+          sendPlayerCommand(playerFrame, 'seekTo', [target, true]);
+          sendPlayerCommand(playerFrame, 'playVideo');
+          sendPlayerCommand(playerFrame, 'getCurrentTime');
+
+          window.setTimeout(() => {
+            const latest = playerState.resumeRequest;
+            if (!latest || latest.id !== request.id || latest.finished) return;
+
+            const current = Number(playerState.currentTime || 0);
+            const closeEnough = Number.isFinite(current) && Math.abs(current - target) <= 2;
+            const movedForward = Number.isFinite(current) && current >= Math.max(0, target - 2);
+
+            if (closeEnough || movedForward) {
+              latest.finished = true;
+              return;
+            }
+
+            if (latest.tries >= maxTries) {
+              console.warn('AnimeTracker: resume iframe não confirmou seek no tempo esperado', {
+                target,
+                current,
+                tries: latest.tries
+              });
+              return;
+            }
+
+            attempt();
+          }, retryDelayMs);
+        };
+
+        if (playerState.isReady) {
+          attempt();
+          return;
+        }
+
+        const waitStartedAt = Date.now();
+        const waitInterval = window.setInterval(() => {
+          const active = playerState.resumeRequest;
+          if (!active || active.id !== request.id || active.finished) {
+            window.clearInterval(waitInterval);
+            return;
+          }
+
+          const waitedMs = Date.now() - waitStartedAt;
+          if (playerState.isReady || waitedMs >= 2500) {
+            window.clearInterval(waitInterval);
+            attempt();
+          }
+        }, 100);
+      }
 
       const saved = record[PROGRESS_FIELD][episodeUrl];
       const savedSeconds = Number(saved?.time || 0);
@@ -340,8 +430,7 @@
           playerFrame,
           savedSeconds,
           () => {
-            sendPlayerCommand(playerFrame, 'seekTo', [savedSeconds, true]);
-            sendPlayerCommand(playerFrame, 'playVideo');
+            resumeYouTubeFromSaved(savedSeconds);
           },
           async () => {
             const fresh = await getStorage([STORAGE_KEY]);
@@ -559,10 +648,16 @@
       const tag = document.createElement('div');
       tag.className = 'anime-tracker-resume-tag';
       tag.innerHTML = `
-        <div class="anime-tracker-resume-title">Retomar episódio?</div>
-        <div class="anime-tracker-resume-text">Você parou em <strong>${formatTime(savedSeconds)}</strong>.</div>
+        <div class="anime-tracker-resume-header">
+          <svg class="anime-tracker-resume-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span class="anime-tracker-resume-title">Retomar episódio?</span>
+        </div>
+        <div class="anime-tracker-resume-text">Você parou em <span class="anime-tracker-resume-time">${formatTime(savedSeconds)}</span></div>
         <div class="anime-tracker-resume-actions">
-          <button type="button" class="anime-tracker-resume-btn anime-tracker-resume-yes">Voltar de onde parou</button>
+          <button type="button" class="anime-tracker-resume-btn anime-tracker-resume-yes">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            Voltar de onde parou
+          </button>
           <button type="button" class="anime-tracker-resume-btn anime-tracker-resume-no">Começar do início</button>
         </div>
       `;

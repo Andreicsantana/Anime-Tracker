@@ -101,56 +101,108 @@
 
 .anime-tracker-resume-tag {
   position: absolute;
-  top: 12px;
-  left: 12px;
+  top: 14px;
+  left: 14px;
   z-index: 9999;
-  width: min(350px, calc(100% - 24px));
-  padding: 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(99, 102, 241, 0.45);
-  background: rgba(15, 23, 42, 0.92);
+  width: min(320px, calc(100% - 28px));
+  padding: 14px 16px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(99, 102, 241, 0.35);
+  border-top: 2px solid #6366f1;
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.97) 0%, rgba(30, 27, 75, 0.95) 100%);
   color: #f8fafc;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(6px);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(99, 102, 241, 0.1) inset;
+  backdrop-filter: blur(14px);
+  animation: anime-tracker-pop-in 0.24s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes anime-tracker-pop-in {
+  from { opacity: 0; transform: translateY(-10px) scale(0.94); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.anime-tracker-resume-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+.anime-tracker-resume-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: #a5b4fc;
 }
 
 .anime-tracker-resume-title {
   font-size: 13px;
   font-weight: 800;
-  margin-bottom: 4px;
+  letter-spacing: 0.3px;
+  color: #e0e7ff;
 }
 
 .anime-tracker-resume-text {
   font-size: 12px;
-  line-height: 1.45;
-  color: #cbd5e1;
+  line-height: 1.5;
+  color: #7c8aa0;
+  padding-left: 22px;
+}
+
+.anime-tracker-resume-time {
+  font-weight: 700;
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.12);
+  padding: 1px 6px;
+  border-radius: 5px;
 }
 
 .anime-tracker-resume-actions {
-  margin-top: 10px;
+  margin-top: 14px;
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
 }
 
 .anime-tracker-resume-btn {
   appearance: none;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1px solid transparent;
-  padding: 7px 10px;
+  padding: 8px 12px;
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: transform .15s ease, box-shadow .15s ease, background .15s ease, color .15s ease;
+}
+
+.anime-tracker-resume-btn:active {
+  transform: scale(0.96) !important;
 }
 
 .anime-tracker-resume-yes {
+  flex: 1;
+  justify-content: center;
   color: #fff;
   background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.42);
+}
+
+.anime-tracker-resume-yes:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 9px 24px rgba(79, 70, 229, 0.58);
 }
 
 .anime-tracker-resume-no {
-  color: #cbd5e1;
-  background: rgba(148, 163, 184, 0.15);
-  border-color: rgba(148, 163, 184, 0.35);
+  color: #64748b;
+  background: rgba(148, 163, 184, 0.08);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+.anime-tracker-resume-no:hover {
+  background: rgba(148, 163, 184, 0.16);
+  color: #94a3b8;
+  transform: translateY(-1px);
 }
