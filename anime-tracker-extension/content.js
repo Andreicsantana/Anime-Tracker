@@ -1,5 +1,323 @@
 (() => {
   const FRAME_CONTEXT_KEY = 'episodeFrameContext';
+  const INTRO_SKIP_SECONDS = 90;
+  const NEXT_EP_WINDOW_SECONDS = 90;
+  const NEXT_EP_AUTOPLAY_SECONDS = 5;
+
+  function normalizeFrameUrl(url) {
+    return (url || '').toString().split('#')[0];
+  }
+
+  function getStorage(keys) {
+    return new Promise(resolve => chrome.storage.local.get(keys, resolve));
+  }
+
+  function resolveYouTubePlayerContext() {
+    const localPlayer = document.querySelector('#movie_player');
+    const localVideo = document.querySelector('video.html5-main-video, .html5-main-video, video');
+    if (localPlayer && localVideo) {
+      return {
+        mode: window.top === window ? 'main-document' : 'iframe-document',
+        doc: document,
+        playerRoot: localPlayer,
+        video: localVideo,
+        windowRef: window
+      };
+    }
+
+    const candidate = document.querySelector('iframe[src*="youtube.com/embed"], iframe[src*="youtube-nocookie.com/embed"], iframe[src*="youtube.googleapis.com/embed"]');
+    if (!candidate) return null;
+
+    try {
+      const frameDoc = candidate.contentDocument;
+      const frameWin = candidate.contentWindow;
+      if (!frameDoc || !frameWin) return null;
+
+      const framePlayer = frameDoc.querySelector('#movie_player');
+      const frameVideo = frameDoc.querySelector('video.html5-main-video, .html5-main-video, video');
+      if (!framePlayer || !frameVideo) return null;
+
+      return {
+        mode: 'main-document-same-origin-iframe',
+        doc: frameDoc,
+        playerRoot: framePlayer,
+        video: frameVideo,
+        windowRef: frameWin
+      };
+    } catch (error) {
+      return {
+        mode: 'main-document-cross-origin-iframe',
+        doc: null,
+        playerRoot: null,
+        video: null,
+        windowRef: null
+      };
+    }
+  }
+
+  function waitForPlayerInDocument(doc, timeoutMs = 30000) {
+    return new Promise(resolve => {
+      const pick = () => {
+        const playerRoot = doc.querySelector('#movie_player');
+        const video = doc.querySelector('video.html5-main-video, .html5-main-video, video');
+        if (!playerRoot || !video) return null;
+        return { playerRoot, video };
+      };
+
+      const immediate = pick();
+      if (immediate) {
+        resolve(immediate);
+        return;
+      }
+
+      const startedAt = Date.now();
+      const observer = new MutationObserver(() => {
+        const found = pick();
+        if (found) {
+          observer.disconnect();
+          resolve(found);
+          return;
+        }
+
+        if ((Date.now() - startedAt) >= timeoutMs) {
+          observer.disconnect();
+          resolve(null);
+        }
+      });
+
+      observer.observe(doc.documentElement || doc.body, { childList: true, subtree: true });
+
+      window.setTimeout(() => {
+        observer.disconnect();
+        resolve(pick());
+      }, timeoutMs);
+    });
+  }
+
+  async function resolveFrameContextForPlayer(winRef) {
+    const data = await getStorage([FRAME_CONTEXT_KEY]);
+    const frameContextMap = data[FRAME_CONTEXT_KEY] || {};
+    const frameUrl = normalizeFrameUrl(winRef?.location?.href || location.href);
+    const referrer = normalizeFrameUrl((winRef?.document?.referrer || document.referrer || '').toString());
+
+    let context = frameContextMap[frameUrl] || null;
+    if (!context && referrer) {
+      context = frameContextMap[referrer] || null;
+    }
+    if (!context && referrer) {
+      context = Object.values(frameContextMap).find(item => normalizeFrameUrl(item?.episodeUrl) === referrer) || null;
+    }
+
+    return context || null;
+  }
+
+  function createOrGetPlayerOverlay(doc, playerRoot) {
+    let overlay = playerRoot.querySelector('.anime-player-overlay');
+    if (!overlay) {
+      overlay = doc.createElement('div');
+      overlay.className = 'anime-player-overlay';
+      overlay.innerHTML = `
+        <button type="button" class="anime-overlay-btn anime-overlay-btn-skip" aria-label="Pular introdução">Pular abertura</button>
+        <button type="button" class="anime-overlay-btn anime-overlay-btn-next" aria-label="Próximo episódio"></button>
+      `;
+      playerRoot.appendChild(overlay);
+    }
+
+    if (doc.defaultView && doc.defaultView.getComputedStyle(playerRoot).position === 'static') {
+      playerRoot.style.position = 'relative';
+    }
+
+    return {
+      overlay,
+      skipButton: overlay.querySelector('.anime-overlay-btn-skip'),
+      nextButton: overlay.querySelector('.anime-overlay-btn-next')
+    };
+  }
+
+  function setOverlayButtonVisible(button, visible) {
+    if (!button) return;
+    if (visible) button.classList.add('is-visible');
+    else button.classList.remove('is-visible');
+  }
+
+  function navigateToEpisode(url) {
+    if (!url) return;
+
+    try {
+      if (window.top && window.top !== window) {
+        window.top.location.href = url;
+        return;
+      }
+      window.location.href = url;
+      return;
+    } catch (error) {
+      window.parent.postMessage({ source: 'anime-tracker', type: 'ANIME_TRACKER_NEXT_EPISODE', url }, '*');
+    }
+
+    try {
+      window.location.href = url;
+    } catch (error) {
+      console.error('AnimeTracker: falha ao navegar para próximo episódio', error);
+    }
+  }
+
+  async function bootYouTubePlayerOverlay() {
+    const contextCheck = resolveYouTubePlayerContext();
+    if (!contextCheck) return false;
+
+    if (contextCheck.mode === 'main-document-cross-origin-iframe') {
+      console.debug('AnimeTracker: iframe de YouTube detectado no documento principal, mas sem acesso same-origin');
+      return false;
+    }
+
+    const targetDoc = contextCheck.doc;
+    if (!targetDoc || targetDoc.documentElement?.dataset?.animeTrackerOverlayReady === '1') return true;
+
+    const resolvedPlayer = contextCheck.playerRoot && contextCheck.video
+      ? { playerRoot: contextCheck.playerRoot, video: contextCheck.video }
+      : await waitForPlayerInDocument(targetDoc, 30000);
+
+    if (!resolvedPlayer) {
+      console.warn('AnimeTracker: #movie_player não encontrado para overlay customizado');
+      return true;
+    }
+
+    const { playerRoot, video } = resolvedPlayer;
+    const winRef = contextCheck.windowRef || targetDoc.defaultView || window;
+    const frameContext = await resolveFrameContextForPlayer(winRef);
+    const nextEpisodeUrl = frameContext?.nextEpisodeUrl || null;
+
+    const { overlay, skipButton, nextButton } = createOrGetPlayerOverlay(targetDoc, playerRoot);
+    targetDoc.documentElement.dataset.animeTrackerOverlayReady = '1';
+
+    let countdownId = null;
+    let updateTickId = null;
+    let remainingSeconds = NEXT_EP_AUTOPLAY_SECONDS;
+    let wasNearEnd = false;
+    let skipDone = false;
+
+    const refreshNextLabel = () => {
+      if (!nextButton) return;
+      nextButton.textContent = remainingSeconds > 0
+        ? `Próximo episódio (${remainingSeconds})`
+        : 'Próximo episódio';
+    };
+
+    const stopCountdown = () => {
+      if (countdownId) {
+        winRef.clearInterval(countdownId);
+        countdownId = null;
+      }
+      remainingSeconds = NEXT_EP_AUTOPLAY_SECONDS;
+      refreshNextLabel();
+    };
+
+    const startCountdown = () => {
+      if (!nextEpisodeUrl || countdownId) return;
+      countdownId = winRef.setInterval(() => {
+        if (video.paused) return;
+
+        remainingSeconds -= 1;
+        refreshNextLabel();
+        if (remainingSeconds > 0) return;
+
+        stopCountdown();
+        navigateToEpisode(nextEpisodeUrl);
+      }, 1000);
+    };
+
+    skipButton?.addEventListener('click', () => {
+      try {
+        video.currentTime = INTRO_SKIP_SECONDS;
+        skipDone = true;
+        setOverlayButtonVisible(skipButton, false);
+      } catch (error) {
+        console.error('AnimeTracker: falha ao pular abertura', error);
+      }
+    });
+
+    nextButton?.addEventListener('click', () => {
+      if (!nextEpisodeUrl) {
+        console.debug('AnimeTracker: próximo episódio indisponível no contexto do iframe');
+        return;
+      }
+      stopCountdown();
+      navigateToEpisode(nextEpisodeUrl);
+    });
+
+    const ensureOverlayAttached = () => {
+      if (!overlay.isConnected || overlay.parentElement !== playerRoot) {
+        playerRoot.appendChild(overlay);
+      }
+    };
+
+    const updateOverlayState = () => {
+      ensureOverlayAttached();
+
+      const currentTime = Number(video.currentTime || 0);
+      const duration = Number(video.duration || 0);
+
+      const showSkip = !skipDone && (!Number.isFinite(currentTime) || currentTime < INTRO_SKIP_SECONDS);
+      setOverlayButtonVisible(skipButton, showSkip);
+
+      const nearEnd = Boolean(
+        Number.isFinite(duration) &&
+        duration > 0 &&
+        Number.isFinite(currentTime) &&
+        (duration - currentTime) <= NEXT_EP_WINDOW_SECONDS
+      );
+
+      setOverlayButtonVisible(nextButton, nearEnd);
+      nextButton?.classList.toggle('is-disabled', !nextEpisodeUrl);
+      if (nextButton && !nextEpisodeUrl) {
+        nextButton.textContent = 'Próximo episódio';
+      }
+
+      if (nearEnd && !wasNearEnd) {
+        remainingSeconds = NEXT_EP_AUTOPLAY_SECONDS;
+        refreshNextLabel();
+        startCountdown();
+      } else if (!nearEnd && wasNearEnd) {
+        stopCountdown();
+      }
+
+      wasNearEnd = nearEnd;
+    };
+
+    const playerObserver = new MutationObserver(() => {
+      ensureOverlayAttached();
+    });
+    playerObserver.observe(playerRoot, { childList: true });
+
+    // Fallback para casos em que o player não dispara eventos de tempo em algumas transições de fullscreen.
+    updateTickId = winRef.setInterval(updateOverlayState, 500);
+
+    video.addEventListener('timeupdate', updateOverlayState);
+    video.addEventListener('durationchange', updateOverlayState);
+    video.addEventListener('loadedmetadata', updateOverlayState);
+    video.addEventListener('play', updateOverlayState);
+    video.addEventListener('pause', updateOverlayState);
+    targetDoc.addEventListener('fullscreenchange', updateOverlayState);
+
+    winRef.addEventListener('beforeunload', () => {
+      stopCountdown();
+      if (updateTickId) winRef.clearInterval(updateTickId);
+      playerObserver.disconnect();
+    }, { once: true });
+
+    updateOverlayState();
+    console.debug('AnimeTracker: overlay do player YouTube inicializado em #movie_player', {
+      contextMode: contextCheck.mode,
+      hasNextEpisode: !!nextEpisodeUrl
+    });
+
+    return true;
+  }
+
+  bootYouTubePlayerOverlay().catch(error => {
+    console.error('AnimeTracker: erro ao inicializar overlay do player YouTube', error);
+  });
+
   const isBloggerVideoFrame = /https:\/\/www\.blogger\.com\/video\.g/i.test(location.href);
 
   if (isBloggerVideoFrame) {
@@ -9,16 +327,8 @@
     const SAVE_EVERY_MS = 5000;
     const END_THRESHOLD_SECONDS = 15;
 
-    function normalizeFrameUrl(url) {
-      return (url || '').toString().split('#')[0];
-    }
-
     function normalizeNameKey(value) {
       return (value || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-    }
-
-    function getStorage(keys) {
-      return new Promise(resolve => chrome.storage.local.get(keys, resolve));
     }
 
     function setStorage(payload) {
@@ -238,6 +548,23 @@
       const animeKey = findAnimeStorageKey(animes, context.animeName);
       const episodeUrl = context.episodeUrl;
       const record = ensureAnimeRecord(animes, animeKey);
+
+      if (!window.__animeTrackerNextEpisodeBridge) {
+        window.__animeTrackerNextEpisodeBridge = true;
+        window.addEventListener('message', event => {
+          const payload = event.data;
+          if (!payload || payload.source !== 'anime-tracker' || payload.type !== 'ANIME_TRACKER_NEXT_EPISODE') return;
+
+          const targetUrl = payload.url || context?.nextEpisodeUrl;
+          if (!targetUrl) return;
+
+          try {
+            window.top.location.href = targetUrl;
+          } catch (error) {
+            window.location.href = targetUrl;
+          }
+        });
+      }
 
       console.debug('AnimeTracker: frame blogger ativo; aguardando player', {
         frameUrl,
@@ -675,7 +1002,37 @@
       host.appendChild(tag);
     }
 
-    async function registerEpisodeFrameContext(animeKey) {
+    function findNextEpisodeUrl() {
+      const directSelectors = [
+        'a[rel="next"][href]',
+        'a.next[href]',
+        '.naveps a[href*="/episodio/"]',
+        '.nav-episode a[href*="/episodio/"]'
+      ];
+
+      for (const selector of directSelectors) {
+        const links = Array.from(document.querySelectorAll(selector));
+        for (const link of links) {
+          const text = (link.textContent || '').trim().toLowerCase();
+          if (link.rel === 'next' || /proximo|pr[oó]ximo|next/.test(text)) {
+            return new URL(link.getAttribute('href'), location.href).href;
+          }
+        }
+      }
+
+      const episodeLinks = Array.from(document.querySelectorAll('.episodios li .episodiotitle a[href], .episodios li a[href]'))
+        .map(link => new URL(link.getAttribute('href'), location.href).href);
+
+      const current = normalizeFrameUrl(currentEpUrl);
+      const index = episodeLinks.findIndex(href => normalizeFrameUrl(href) === current);
+      if (index > -1 && index < (episodeLinks.length - 1)) {
+        return episodeLinks[index + 1];
+      }
+
+      return null;
+    }
+
+    async function registerEpisodeFrameContext(animeKey, nextEpisodeUrl) {
       const iframes = Array.from(document.querySelectorAll('iframe.metaframe[src], .play-box-iframe iframe[src], iframe[src*="blogger.com/video.g"]'));
       if (!iframes.length) {
         console.warn('AnimeTracker: nenhum iframe de player encontrado para registrar contexto');
@@ -690,6 +1047,7 @@
         contextPatch[src] = {
           animeName: animeKey,
           episodeUrl: currentEpUrl,
+          nextEpisodeUrl: nextEpisodeUrl || null,
           updatedAt: now
         };
       });
@@ -712,13 +1070,14 @@
       const animes = response[STORAGE_KEY] || {};
       const animeKey = findAnimeStorageKey(animes);
       const animeRecord = ensureAnimeRecord(animes, animeKey);
+      const nextEpisodeUrl = findNextEpisodeUrl();
 
       if (!animeRecord.vistos.includes(currentEpUrl)) {
         animeRecord.vistos.push(currentEpUrl);
       }
 
       await setStorage({ [STORAGE_KEY]: animes });
-      await registerEpisodeFrameContext(animeKey);
+      await registerEpisodeFrameContext(animeKey, nextEpisodeUrl);
 
       const hasIframePlayer = !!document.querySelector('iframe[src*="blogger.com/video.g"], iframe.metaframe');
       if (hasIframePlayer) {

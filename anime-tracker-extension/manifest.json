@@ -11,7 +11,13 @@
     {
       "matches": [
         "https://animesonlinecc.to/*",
-        "https://www.blogger.com/video.g*"
+        "https://www.blogger.com/video.g*",
+        "https://www.youtube.com/embed/*",
+        "https://youtube.com/embed/*",
+        "https://www.youtube-nocookie.com/embed/*",
+        "https://youtube-nocookie.com/embed/*",
+        "https://www.youtube.googleapis.com/embed/*",
+        "https://youtube.googleapis.com/embed/*"
       ],
       "all_frames": true,
       "js": ["anime-meta.js", "content.js"],
