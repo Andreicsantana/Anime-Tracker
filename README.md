@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icons/icon128.png" width="96" height="96" alt="Ícone do Anime Tracker" />
+  <img src="anime-tracker-extension/icons/icon128.png" width="96" height="96" alt="Ícone do Anime Tracker" />
 </p>
 
 <h1 align="center">Anime Tracker</h1>
