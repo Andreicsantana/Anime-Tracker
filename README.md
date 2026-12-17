@@ -1,154 +1,147 @@
-<p align="center">
-  <img src="anime-tracker-extension/icons/icon128.png" width="96" height="96" alt="Ícone do Anime Tracker" />
-</p>
+<div align="center">
 
-<h1 align="center">Anime Tracker</h1>
+<img src="anime-tracker-extension/icons/icon128.png" width="96" height="96" alt="Anime Tracker Icon" />
 
-<p align="center">
-  Extensão de navegador para acompanhar episódios vistos, favoritos e progresso de animes no <code>animesonlinecc.to</code>.
-</p>
+# Anime Tracker
+
+**A Manifest V3 browser extension for tracking watched episodes, favorites, and playback progress on `animesonlinecc.to`.**
+
+![Manifest](https://img.shields.io/badge/Manifest-V3-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)
+![API](https://img.shields.io/badge/Metadata-Jikan%20API-2E51A2?style=for-the-badge)
+![Storage](https://img.shields.io/badge/Storage-Local%20Only-10B981?style=for-the-badge)
+
+</div>
 
 ---
 
-## Visão geral
+## Overview
 
-O **Anime Tracker** é uma extensão (Manifest V3) que se injeta nas páginas do `animesonlinecc.to` e nos players de vídeo embutidos (Blogger, YouTube) para adicionar uma camada de controle que o site não oferece nativamente:
+**Anime Tracker** injects directly into `animesonlinecc.to` pages and embedded video players (Blogger, YouTube) to add native-like tracking and playback features:
 
-- saber exatamente quais episódios você já viu;
-- retomar a reprodução de onde parou;
-- pular abertura e ir para o próximo episódio sem sair do player;
-- favoritar animes e ver o progresso de cada um num popup central;
-- enriquecer cada anime com metadados (nota, status, dia de exibição, sinopse etc.) buscados na [Jikan API](https://jikan.moe/) (API não oficial do MyAnimeList).
+- Track exactly which episodes you have watched (individually or in bulk).
+- Resume playback from where you left off.
+- Skip intros (`+90s`) and jump to the next episode without leaving the player.
+- Bookmark favorite anime and monitor completion progress from a central popup.
+- Enrich each title with metadata (score, airing status, broadcast day, synopsis, studio, genres) fetched from the [Jikan API](https://jikan.moe/) (unofficial MyAnimeList API).
 
-Todos os dados ficam salvos localmente via `chrome.storage.local` — nada é enviado para servidores próprios.
+> [!NOTE]
+> All user data is stored locally via `chrome.storage.local` — nothing is sent to external tracking servers.
 
-## Funcionalidades
+---
 
-| Área | O que faz |
+## Features
+
+| Area | Capabilities |
 |---|---|
-| **Episódios** | Marca episódio como visto individualmente ou em lote ("marcar todos") na página do anime |
-| **Favoritos** | Botão de favoritar na página de detalhe do anime |
-| **Resume de reprodução** | Salva o tempo do vídeo e oferece "Retomar episódio?" ao reabrir |
-| **Overlay do player** | Botões flutuantes de **Pular abertura** (até 90s) e **Próximo episódio** (com contagem nos últimos 90s) |
-| **Metadados (Jikan API)** | Nota, status (em andamento/finalizado), dia de exibição, episódios totais, estúdio, gêneros e sinopse, com cache local de 24h |
-| **Popup de favoritos** | Lista buscável e paginada dos animes favoritados, com progresso (`assistidos/disponíveis`), barra de progresso e tema claro/escuro |
+| **Episode Tracking** | Mark episodes as watched individually or in bulk (*"Mark all"*) on the anime page |
+| **Favorites** | One-click favorite button on anime detail pages |
+| **Playback Resume** | Saves video timestamps and prompts *"Resume episode?"* when reopening |
+| **Player Overlay** | Floating **Skip Intro** (up to 90s) and **Next Episode** buttons (with countdown in the final 90s) |
+| **Jikan Metadata** | Score, status (airing/finished), broadcast day, total episodes, studio, genres, and synopsis with a 24h local cache |
+| **Favorites Popup** | Searchable, paginated list of favorited anime with `watched/available` progress bars and light/dark themes |
 
-## Capturas de tela
+---
 
-> Adicione aqui screenshots reais do popup e do overlay do player ao publicar a extensão (ex.: `docs/popup-light.png`, `docs/popup-dark.png`, `docs/overlay.png`).
+## Installation
 
-## Instalação
+### Chrome / Edge / Brave (Developer Mode)
 
-### Chrome / Edge / Brave (modo desenvolvedor)
-
-1. Baixe ou clone este repositório.
-2. Acesse `chrome://extensions/` (ou `edge://extensions/`).
-3. Ative o **Modo do desenvolvedor** no canto superior direito.
-4. Clique em **Carregar sem compactação** (*Load unpacked*) e selecione a pasta `anime-tracker-extension`.
-5. Acesse uma página em `https://animesonlinecc.to/*` — o botão de favoritar e os controles de episódio devem aparecer.
+1. Download or clone this repository.
+2. Open `chrome://extensions/` (or `edge://extensions/`).
+3. Enable **Developer mode** in the top-right corner.
+4. Click **Load unpacked** and select the [`anime-tracker-extension`](anime-tracker-extension) folder.
+5. Visit `https://animesonlinecc.to/*` — the favorite button and episode controls will appear automatically.
 
 ### Firefox
 
-1. Acesse `about:debugging#/runtime/this-firefox`.
-2. Clique em **Carregar extensão temporária** (*Load Temporary Add-on*) e selecione o arquivo `manifest.json` dentro de `anime-tracker-extension`.
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Click **Load Temporary Add-on...** and select [`anime-tracker-extension/manifest.json`](anime-tracker-extension/manifest.json).
 
-> Extensões temporárias no Firefox são removidas ao reiniciar o navegador. Para uso permanente, é necessário empacotar e assinar via [addons.mozilla.org](https://addons.mozilla.org/).
+> [!NOTE]
+> Temporary add-ons in Firefox are removed when the browser restarts. Permanent installation requires packaging and signing via [addons.mozilla.org](https://addons.mozilla.org/).
 
-Sempre que alterar `manifest.json`, `content.js` ou `style.css`, recarregue a extensão na página de extensões para aplicar as mudanças.
+Reload the extension from the extensions page whenever you edit `manifest.json`, `content.js`, or `style.css`.
 
-## Estrutura do projeto
+---
 
-```
+## Project Structure
+
+```text
 anime-tracker-extension/
-├── manifest.json        # Configuração da extensão (MV3), permissões e content scripts
-├── content.js            # Lógica injetada nas páginas do site e nos iframes de player
-├── anime-meta.js          # Cliente da Jikan API + normalização e cache de metadados
-├── style.css              # Estilos dos botões, overlay do player e cartão de retomada
-├── icons/                  # Ícones da extensão (16, 32, 48, 128px)
+├── manifest.json         # MV3 configuration, permissions, and content scripts
+├── content.js            # Logic injected into site pages and player iframes
+├── anime-meta.js         # Jikan API client, normalization, and 24h metadata cache
+├── style.css             # Styles for buttons, player overlay, and resume prompt
+├── icons/                # Extension icons (16, 32, 48, 128 px)
 └── popup/
-    ├── popup.html          # Marcação do popup de favoritos
-    ├── popup.css           # Tema claro/escuro do popup
-    └── popup.js            # Lista, busca, paginação e progresso dos favoritos
+    ├── popup.html        # Favorites popup markup
+    ├── popup.css         # Light/dark popup theme
+    └── popup.js          # List rendering, search, pagination, and progress bars
 ```
 
-## Permissões usadas
+---
 
-- `storage` — para salvar favoritos, episódios vistos, progresso e cache de metadados localmente.
-- `host_permissions` para `api.jikan.moe` — para buscar metadados públicos dos animes.
-- `content_scripts` restritos a `animesonlinecc.to` e aos domínios de embed do Blogger/YouTube, necessários para o overlay do player funcionar dentro dos iframes.
+## Permissions
 
-A extensão não solicita nenhuma permissão de rede além da Jikan API e não envia dados para fora do navegador do usuário.
-
-## Arquitetura de injeção entre iframes
-
-A extensão usa `content_scripts` com `all_frames: true`, então o mesmo `content.js` executa em múltiplos contextos de frame.
-
-### Contextos de execução
-
-- **Página principal** (`animesonlinecc.to`)
-  - Registra dados do episódio atual.
-  - Resolve a URL do próximo episódio.
-  - Salva o contexto do player em `chrome.storage.local`.
-- **Iframe do Blogger** (`www.blogger.com/video.g*`)
-  - Faz o resume tracking no player hospedado nesse frame.
-  - Atua como ponte de navegação quando o iframe filho não consegue acessar `top`.
-- **Iframe de embed do YouTube** (`youtube.com/embed/*`, `youtube-nocookie.com/embed/*`, `youtube.googleapis.com/embed/*`, com e sem `www`)
-  - Contém o DOM real do player (`#movie_player`, `video`).
-  - Injeta o overlay customizado diretamente em `#movie_player`.
-
-### Fluxo de contexto entre frames
-
-1. Na página do episódio, a extensão identifica os iframes de player.
-2. Para cada `src`, salva um contexto em `episodeFrameContext` com `animeName`, `episodeUrl`, `nextEpisodeUrl` e `updatedAt`.
-3. Quando o script roda dentro do iframe de player, ele lê esse contexto e aplica:
-   - resume de reprodução;
-   - overlay com **Pular abertura** e **Próximo episódio**.
-
-### Regra de estabilidade da UI
-
-Os controles customizados **não** são injetados em containers dinâmicos do YouTube, como `.ytp-right-controls`, `.ytp-left-controls` e `.ytp-chrome-controls` — esses elementos podem ser re-renderizados pelo player e remover o que foi injetado.
-
-Em vez disso, a extensão sempre usa o container estável `#movie_player`:
-
-```
-#movie_player → .anime-player-overlay → botões customizados
-```
-
-### Fullscreen
-
-Ao entrar em fullscreen dentro de `#movie_player`, o overlay permanece visível porque:
-
-- continua como filho de `#movie_player`;
-- usa `position: absolute`;
-- usa `z-index` alto;
-- usa `pointer-events` controlado para clicar apenas nos botões.
-
-### Same-origin x cross-origin
-
-- Se o script estiver no frame correto (embed do YouTube), ele manipula o DOM normalmente.
-- Se estiver em outro frame sem acesso ao DOM do embed por restrição de origem, ele não tenta forçar a injeção nesse DOM.
-- Nesses casos, usa `chrome.storage` e `postMessage` para coordenar navegação/estado entre os contextos permitidos.
-
-## Dados e cache
-
-| Chave (`chrome.storage.local`) | Conteúdo |
+| Permission | Purpose |
 |---|---|
-| `animes` | Episódios vistos, favorito, URL, imagem e metadados por anime |
-| `episodeProgress` | Progresso de reprodução por episódio |
-| `episodeFrameContext` | Mapa de contexto entre frames (página ↔ iframes do player) |
-| `theme` | Preferência de tema claro/escuro do popup |
-| Metadados Jikan | Cache local com validade de 24h (ver `isFreshCache` em `anime-meta.js`) |
+| `storage` | Persists favorites, watched episodes, playback progress, and metadata cache locally |
+| `host_permissions` (`api.jikan.moe`) | Fetches public anime metadata from the Jikan API |
+| `content_scripts` | Restricted to `animesonlinecc.to` and Blogger/YouTube embed domains for the player overlay |
 
-## Sobre o ícone
+No network requests are made outside of the Jikan API.
 
-O ícone é a letra **"A"** (de Anime Tracker), desenhada a partir do glifo geométrico da fonte Poppins Bold, com fundo **transparente** e um tratamento neon/cibernético: gradiente diagonal ciano → violeta → magenta sobre a letra e uma aura luminosa (glow em múltiplas camadas) ao redor, remetendo à estética de interfaces holográficas/sci-fi. Os arquivos estão em `icons/` nos tamanhos `16`, `32`, `48` e `128` px, conforme exigido pelo Chrome/Firefox — os tamanhos menores usam uma variante de aura mais compacta para manter a letra nítida mesmo em poucos pixels.
+---
 
-## Notas de desenvolvimento
+## Cross-Frame Injection Architecture
 
-- Mudou `matches` no `manifest.json`? Recarregue a extensão.
-- Se o overlay não aparecer, confirme no DevTools se o contexto ativo é o frame `embed/*` (filtre por "Anime Tracker" no seletor de contexto).
-- A extensão depende da estrutura HTML atual do `animesonlinecc.to` (seletores como `.sheader`, `.episodios li`, `.poster img`); mudanças no site podem exigir ajustes nos seletores em `content.js`.
+The extension registers `content_scripts` with `"all_frames": true`, so `content.js` runs across multiple frame contexts:
 
-## Aviso
+### Execution Contexts
 
-Este projeto é um MVP para uso pessoal e não tem qualquer vínculo oficial com o `animesonlinecc.to`, com o MyAnimeList ou com a Jikan API. Use por sua conta e risco e respeite os termos de uso dos serviços envolvidos.
+- **Main Page (`animesonlinecc.to`)**: Registers current episode data, resolves the next episode URL, and saves player context to `chrome.storage.local`.
+- **Blogger Iframe (`www.blogger.com/video.g*`)**: Handles resume tracking on Blogger-hosted players and acts as a navigation bridge when child iframes cannot access `top`.
+- **YouTube Embed Iframe (`youtube.com/embed/*`, `youtube-nocookie.com/embed/*`, `youtube.googleapis.com/embed/*`)**: Holds the actual player DOM (`#movie_player`, `video`) and mounts the custom overlay.
+
+### Inter-Frame Context Flow
+
+1. On the episode page, the extension detects player iframes.
+2. For each `src`, it stores a context entry in `episodeFrameContext` containing `animeName`, `episodeUrl`, `nextEpisodeUrl`, and `updatedAt`.
+3. Inside the player iframe, `content.js` reads this context to enable playback resume and the **Skip Intro** / **Next Episode** overlay.
+
+### UI Stability & Fullscreen
+
+Custom controls are never injected into dynamic YouTube containers (such as `.ytp-right-controls` or `.ytp-chrome-controls`), as YouTube re-renders them. Instead, the overlay mounts inside `#movie_player`:
+
+```text
+#movie_player → .anime-player-overlay → custom buttons
+```
+
+Because `.anime-player-overlay` is a child of `#movie_player` with `position: absolute`, a high `z-index`, and scoped `pointer-events`, it stays visible and interactive in fullscreen mode. When origin restrictions prevent direct DOM access from another frame, coordination falls back to `chrome.storage` and `postMessage`.
+
+---
+
+## Storage & Cache Keys
+
+| Key (`chrome.storage.local`) | Contents |
+|---|---|
+| `animes` | Watched episodes, favorite status, URL, poster image, and metadata per anime |
+| `episodeProgress` | Playback timestamp progress per episode |
+| `episodeFrameContext` | Cross-frame context map (`page ↔ player iframes`) |
+| `theme` | Popup light/dark theme preference |
+| Jikan Metadata | 24-hour local cache (see `isFreshCache` in [`anime-meta.js`](anime-tracker-extension/anime-meta.js)) |
+
+---
+
+## Development Notes
+
+- Updated `matches` in `manifest.json`? Reload the extension in the browser.
+- If the overlay does not appear, verify in DevTools that the active console context is the `embed/*` frame.
+- This extension relies on the current HTML structure of `animesonlinecc.to` (e.g., `.sheader`, `.episodios li`, `.poster img`); site layout changes may require updating selectors in [`content.js`](anime-tracker-extension/content.js).
+
+---
+
+## Disclaimer
+
+This project is a personal MVP with no official affiliation with `animesonlinecc.to`, MyAnimeList, or the Jikan API. Use at your own risk and respect the terms of service of all involved platforms.
